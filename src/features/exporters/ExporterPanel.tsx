@@ -13,6 +13,7 @@ const LANG_BADGE: Record<ExportFile['language'], string> = {
   cpp: 'bg-sky-950 text-sky-300',
   csharp: 'bg-violet-950 text-violet-300',
   gdscript: 'bg-teal-950 text-teal-300',
+  python: 'bg-yellow-950 text-yellow-300',
   json: 'bg-amber-950 text-amber-300',
   csv: 'bg-emerald-950 text-emerald-300',
   tres: 'bg-cyan-950 text-cyan-300',

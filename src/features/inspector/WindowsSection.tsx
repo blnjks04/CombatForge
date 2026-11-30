@@ -6,6 +6,7 @@ import { useCombatStore } from '../../store/useCombatStore';
 import type { FrameWindowType, MoveData } from '../../types/combat';
 import { defaultWindowRange, editRangeEdge } from './inspectorLogic';
 import { ColorDot, MiniNumberInput, Section } from './ui';
+import { markSelected } from '../timeline/selectionFocus';
 
 const st = () => useCombatStore.getState();
 
@@ -71,7 +72,10 @@ export function WindowsSection({ move }: { move: MoveData }) {
                       key={w.id}
                       data-testid={`window-item-${w.id}`}
                       aria-selected={selected}
-                      onClick={() => st().selectWindow(w.id)}
+                      onClick={() => {
+                        st().selectWindow(w.id);
+                        markSelected('window');
+                      }}
                       className={`flex cursor-pointer items-center gap-1.5 rounded border px-1.5 py-0.5 transition-colors ${
                         selected ? 'border-ember-500/60 bg-ember-500/10' : 'border-transparent hover:bg-forge-800'
                       }`}

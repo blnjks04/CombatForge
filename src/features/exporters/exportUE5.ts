@@ -2,7 +2,10 @@
  * Unreal Engine 5 exporter.
  *
  * Output: CombatMoveData.h (row struct + enums), DT_CombatMoves.csv / .json
- * (DataTable import formats) and DefaultGameplayTags.ini (tag list snippet).
+ * (DataTable import formats) and DefaultGameplayTags.ini (tag list snippet), followed by the
+ * production pipeline: import_combatforge.py (Editor Python: DataTable reimport + montage
+ * notifies, see exportUE5Python.ts) and the GAS runtime CombatNotifyStates.h/.cpp +
+ * GA_CombatMove.h/.cpp (see exportUE5GAS.ts).
  *
  * Coordinate conversion (CombatForge -> UE):
  *   CombatForge: meters, Y-up, right-handed, character faces +Z, character right = -X.
@@ -42,6 +45,9 @@ import {
   type MoveNaming,
 } from './exportCommon';
 import type { Vec3 } from '../../types/combat';
+import { generateUEPythonScript } from './exportUE5Python';
+import { exportUE5GASFiles } from './exportUE5GAS';
+import { pipelineTags } from './exportUE5Pipeline';
 
 const CSV_COLUMNS = [
   '---',
@@ -442,6 +448,8 @@ export function generateUEGameplayTagsIni(weapons: WeaponArchetype[]): string {
   for (const i of INPUT_ENUM_ORDER) add(inputTag(i), `Combo input: ${INPUT_ENUM[i]}`);
   const traits = new Set(weapons.flatMap((w) => w.moves.flatMap(moveTraitTags)));
   for (const t of Object.keys(TRAIT_TAG_COMMENTS)) if (traits.has(t)) add(t, TRAIT_TAG_COMMENTS[t]);
+  // windows / cues / events / SetByCaller data used by import_combatforge.py and the GAS C++
+  for (const [t, c] of pipelineTags()) add(t, c);
   const esc = (s: string) => s.replace(/"/g, "'");
   return [
     `; ${GENERATOR_BANNER}: merge into Config/DefaultGameplayTags.ini`,
@@ -481,7 +489,15 @@ export function exportUE5(project: CombatProject, opts?: ExportOptions): ExportF
       language: 'ini',
       mime: 'text/plain',
       content: generateUEGameplayTagsIni(weapons),
-      description: 'MoveTag / Trait / Input 게임플레이 태그 목록. Config/DefaultGameplayTags.ini에 병합.',
+      description: 'MoveTag / Trait / Input / Window / Cue / Event 게임플레이 태그 목록. Config/DefaultGameplayTags.ini에 병합.',
     },
+    {
+      filename: 'import_combatforge.py',
+      language: 'python',
+      mime: 'text/x-python',
+      content: generateUEPythonScript(weapons, { scoped: weapons.length < project.weapons.length }),
+      description: '에디터 Python: DataTable 재임포트 + 몽타주에 CF_ 노티파이 트랙(윈도우/히트박스/큐) 자동 배치.',
+    },
+    ...exportUE5GASFiles(),
   ];
 }

@@ -1,9 +1,11 @@
+import { useEffect, useState } from 'react';
 import { Gauge, Info } from 'lucide-react';
 import { NumberField } from '../../components/ui/NumberField';
 import { MOTION_TYPES, MOTION_TYPE_LABELS } from '../../lib/constants';
 import { useCombatStore } from '../../store/useCombatStore';
 import type { MotionType, MoveData, Vec3, WeaponArchetype } from '../../types/combat';
-import { MAX_TOTAL_FRAMES, MIN_TOTAL_FRAMES, applyTotalFrames, deriveGameplayTag } from './inspectorLogic';
+import { MAX_TOTAL_FRAMES, MIN_TOTAL_FRAMES, applyTotalFrames } from '../../lib/frames';
+import { deriveGameplayTag } from './inspectorLogic';
 import { Section } from './ui';
 
 const st = () => useCombatStore.getState();
@@ -91,7 +93,56 @@ export function MoveInfoSection({ move, weapon }: { move: MoveData; weapon?: Wea
           }
         />
       </div>
+      <MontagePathInput move={move} />
     </Section>
+  );
+}
+
+/**
+ * UE5 AnimMontage object path. Typing is one undo step (coalesceKey); the text is kept locally
+ * while focused so the store's trimming never fights the caret. Empty = exporter derives a path.
+ */
+function MontagePathInput({ move }: { move: MoveData }) {
+  const stored = move.ueMontagePath ?? '';
+  const [text, setText] = useState(stored);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!focused) setText(stored);
+  }, [stored, focused]);
+  const invalid = text.trim() !== '' && !text.trim().startsWith('/');
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="label flex items-center justify-between" htmlFor="insp-move-montage">
+        <span>UE5 Montage asset path</span>
+        {!move.ueMontagePath && <span className="text-[10px] text-forge-400">auto</span>}
+      </label>
+      <input
+        id="insp-move-montage"
+        className={`input font-mono text-[11px] ${invalid ? 'border-amber-500/70' : ''}`}
+        placeholder="비우면 Export 시 자동 생성"
+        value={text}
+        spellCheck={false}
+        data-testid="input-montage-path"
+        aria-invalid={invalid || undefined}
+        title="UE5 AnimMontage 오브젝트 경로 (예: /Game/Combat/Montages/AM_GS_Light1). 비워두면 Export가 무기/모션 이름으로 기본 경로를 만듭니다."
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          setText(move.ueMontagePath ?? '');
+        }}
+        onChange={(e) => {
+          setText(e.target.value);
+          const v = e.target.value.trim();
+          if (v !== (move.ueMontagePath ?? '')) {
+            st().setMoveMontagePath(move.id, v || null, { coalesceKey: `montage-path-${move.id}` });
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        }}
+      />
+      {invalid && <span className="text-[10px] text-amber-300">UE 오브젝트 경로는 /Game/… 처럼 '/'로 시작해야 합니다.</span>}
+    </div>
   );
 }
 

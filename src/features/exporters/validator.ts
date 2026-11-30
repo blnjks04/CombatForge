@@ -2,14 +2,17 @@
  * Static project validator. Pure: `validateProject(project)` returns a sorted list of
  * issues (errors first). Messages are Korean and name the move and frame numbers.
  */
-import type { CombatProject, FrameWindow, HitboxVolume, MoveData, WeaponArchetype } from '../../types/combat';
-import { WINDOW_TYPE_META } from '../../lib/constants';
+import type { CombatProject, EnemyAttackPattern, FrameWindow, HitboxVolume, MoveData, WeaponArchetype } from '../../types/combat';
+import { FEEDBACK_CUE_META, WINDOW_TYPE_META } from '../../lib/constants';
 import { computeRouteStats, findLink, getWindowsOfType } from '../../lib/combatMath';
+import { buildMoveNaming } from './exportCommon';
+import { montagePathProblem, resolveMontagePath } from './exportUE5Pipeline';
 
 export type IssueSeverity = 'error' | 'warning' | 'info';
-export type IssueTargetKind = 'window' | 'hitbox' | 'link' | 'route' | 'move' | 'weapon';
+export type IssueTargetKind = 'window' | 'hitbox' | 'link' | 'route' | 'move' | 'weapon' | 'rootMotion' | 'cue' | 'enemy';
 
-export type IssueCode =
+/** Schema v1 rules (frame windows, hitboxes, combos, routes, stamina, ids). */
+export type V1IssueCode =
   | 'FRAME_OUT_OF_RANGE'
   | 'INVALID_TOTAL_FRAMES'
   | 'NO_ACTIVE_WINDOW'
@@ -25,21 +28,38 @@ export type IssueCode =
   | 'EMPTY_WEAPON'
   | 'NEGATIVE_VALUE';
 
+/** Schema v2 rules (root motion, feedback cues, UE montage paths, enemy patterns). */
+export type V2IssueCode =
+  | 'ROOT_MOTION_OUT_OF_RANGE'
+  | 'CUE_OUT_OF_RANGE'
+  | 'CUE_INVALID_VALUE'
+  | 'MONTAGE_PATH_INVALID'
+  | 'MONTAGE_PATH_DUPLICATE'
+  | 'ENEMY_PATTERN_INVALID';
+
+/** Every code the validator can emit (v1 + v2). */
+export type IssueCode = V1IssueCode | V2IssueCode;
+
+/** Kept for backward compatibility: identical to `IssueCode` since Phase 3-2. */
+export type ValidationIssueCode = IssueCode;
+
 export interface ValidationIssue {
   id: string;
   severity: IssueSeverity;
-  code: IssueCode;
+  code: ValidationIssueCode;
   message: string;
   weaponId: string;
   moveId?: string;
-  /** Window / hitbox / link / route id. */
+  /** Window / hitbox / link / route / root motion / cue / enemy pattern id. */
   targetId?: string;
+  /** Set for enemy issues (targetKind 'enemy'). */
+  enemyId?: string;
   targetKind?: IssueTargetKind;
 }
 
 export const SEVERITY_ORDER: Record<IssueSeverity, number> = { error: 0, warning: 1, info: 2 };
 
-export const ISSUE_CODE_LABELS: Record<IssueCode, string> = {
+export const V1_ISSUE_CODE_LABELS: Record<V1IssueCode, string> = {
   FRAME_OUT_OF_RANGE: '프레임 범위 초과',
   INVALID_TOTAL_FRAMES: '총 프레임 오류',
   NO_ACTIVE_WINDOW: 'Active 윈도우 없음',
@@ -55,6 +75,22 @@ export const ISSUE_CODE_LABELS: Record<IssueCode, string> = {
   EMPTY_WEAPON: '빈 무기',
   NEGATIVE_VALUE: '음수 값',
 };
+
+export const V2_ISSUE_CODE_LABELS: Record<V2IssueCode, string> = {
+  ROOT_MOTION_OUT_OF_RANGE: '루트 모션 범위 오류',
+  CUE_OUT_OF_RANGE: '큐 프레임 범위 초과',
+  CUE_INVALID_VALUE: '큐 값 이상',
+  MONTAGE_PATH_INVALID: '몽타주 경로 형식 오류',
+  MONTAGE_PATH_DUPLICATE: '몽타주 경로 중복',
+  ENEMY_PATTERN_INVALID: '적 패턴 프레임 오류',
+};
+
+/** Labels for every `IssueCode` (v1 + v2). */
+export const ISSUE_CODE_LABELS: Record<IssueCode, string> = { ...V1_ISSUE_CODE_LABELS, ...V2_ISSUE_CODE_LABELS };
+
+export function issueCodeLabel(code: IssueCode): string {
+  return (ISSUE_CODE_LABELS as Record<string, string>)[code] ?? code;
+}
 
 /** True when the move is expected to deal damage (needs an active window). */
 export function isAttackMove(move: MoveData): boolean {
@@ -111,10 +147,31 @@ export function validateProject(project: CombatProject): ValidationIssue[] {
       for (const win of m.windows) checkId(win.id, `"${m.name}" 윈도우`, w.id, m.id, 'window', win.id);
       for (const hb of m.hitboxes) checkId(hb.id, `"${m.name}" 히트박스 "${hb.name}"`, w.id, m.id, 'hitbox', hb.id);
       for (const l of m.nextCombos) checkId(l.id, `"${m.name}" 링크`, w.id, m.id, 'link', l.id);
+      for (const r of m.rootMotion ?? []) checkId(r.id, `"${m.name}" 루트 모션`, w.id, m.id, 'rootMotion', r.id);
+      for (const c of m.feedbackCues ?? []) checkId(c.id, `"${m.name}" 큐`, w.id, m.id, 'cue', c.id);
     }
     for (const r of w.comboRoutes) checkId(r.id, `루트 "${r.name}"`, w.id, undefined, 'route', r.id);
   }
   for (const e of project.enemies) checkId(e.id, `적 "${e.name}"`, project.weapons[0]?.id ?? '', undefined, 'weapon');
+  for (const e of project.enemies) {
+    for (const p of e.patterns ?? []) {
+      const before = raw.length;
+      checkId(p.id, `적 "${e.name}" 패턴 "${p.name}"`, project.weapons[0]?.id ?? '', undefined, 'enemy', p.id);
+      if (raw.length > before) raw[raw.length - 1].enemyId = e.id;
+    }
+  }
+
+  // ---------------------------------------------------------------- UE montage paths (v2)
+  const naming = buildMoveNaming(project.weapons);
+  const montageUsers = new Map<string, MoveData[]>();
+  for (const w of project.weapons) {
+    for (const m of w.moves) {
+      const n = naming.get(m.id);
+      if (!n) continue;
+      const key = resolveMontagePath(m, n.rowName).toLowerCase();
+      montageUsers.set(key, [...(montageUsers.get(key) ?? []), m]);
+    }
+  }
 
   // ---------------------------------------------------------------- per weapon
   for (const weapon of project.weapons) {
@@ -155,6 +212,73 @@ export function validateProject(project: CombatProject): ValidationIssue[] {
         if (r.startFrame < 0 || r.endFrame > last) return `유효 범위 [0, ${last}]를 벗어났습니다`;
         return null;
       };
+
+      // ---- v2: root motion segments
+      for (const seg of move.rootMotion ?? []) {
+        const finite = [seg.forwardMeters, seg.lateralMeters, seg.yawDeg].every(Number.isFinite);
+        const p = rangeProblem(seg) ?? (finite ? null : '이동/회전 값이 숫자가 아닙니다');
+        if (p) {
+          push({
+            ...base,
+            severity: 'error',
+            code: 'ROOT_MOTION_OUT_OF_RANGE',
+            message: `"${move.name}": 루트 모션 구간(프레임 ${seg.startFrame}–${seg.endFrame}): ${p}.`,
+            targetId: seg.id,
+            targetKind: 'rootMotion',
+          });
+        }
+      }
+
+      // ---- v2: feedback cues
+      for (const cue of move.feedbackCues ?? []) {
+        const label = FEEDBACK_CUE_META[cue.type]?.label ?? cue.type;
+        const cueBase = { ...base, targetId: cue.id, targetKind: 'cue' as const };
+        if (!isInt(cue.frame) || cue.frame < 0 || (totalOk && cue.frame > last)) {
+          push({
+            ...cueBase,
+            severity: 'error',
+            code: 'CUE_OUT_OF_RANGE',
+            message: `"${move.name}": ${label} 큐(프레임 ${cue.frame})가 유효 범위 [0, ${totalOk ? last : '?'}]의 정수 프레임이 아닙니다.`,
+          });
+        }
+        const bad: string[] = [];
+        if (!Number.isFinite(cue.intensity) || cue.intensity < 0) bad.push(`강도 ${cue.intensity}`);
+        if (cue.durationFrames !== undefined && (!Number.isFinite(cue.durationFrames) || cue.durationFrames < 0)) bad.push(`길이 ${cue.durationFrames}f`);
+        if (cue.pitch !== undefined && (!Number.isFinite(cue.pitch) || cue.pitch <= 0)) bad.push(`피치 ${cue.pitch}`);
+        if (bad.length) {
+          push({
+            ...cueBase,
+            severity: 'warning',
+            code: 'CUE_INVALID_VALUE',
+            message: `"${move.name}": 프레임 ${cue.frame}의 ${label} 큐 값이 올바르지 않습니다 (${bad.join(', ')}).`,
+          });
+        }
+      }
+
+      // ---- v2: UE montage path
+      const montagePath = move.ueMontagePath?.trim();
+      if (montagePath) {
+        const p = montagePathProblem(montagePath);
+        if (p) {
+          push({
+            ...base,
+            severity: 'warning',
+            code: 'MONTAGE_PATH_INVALID',
+            message: `"${move.name}": UE 몽타주 경로 "${montagePath}": ${p}.`,
+            targetKind: 'move',
+          });
+        }
+        const others = (montageUsers.get(montagePath.toLowerCase()) ?? []).filter((m) => m.id !== move.id);
+        if (others.length) {
+          push({
+            ...base,
+            severity: 'warning',
+            code: 'MONTAGE_PATH_DUPLICATE',
+            message: `"${move.name}": UE 몽타주 경로 "${montagePath}"를 다른 동작(${others.map((m) => `"${m.name}"`).join(', ')})도 사용합니다. import_combatforge.py가 같은 몽타주의 CF_ 트랙에 두 동작의 노티파이를 함께 배치합니다.`,
+            targetKind: 'move',
+          });
+        }
+      }
       for (const w of move.windows) {
         const p = rangeProblem(w);
         if (p) {
@@ -372,6 +496,24 @@ export function validateProject(project: CombatProject): ValidationIssue[] {
     }
   }
 
+  // ---------------------------------------------------------------- v2: enemy attack patterns
+  for (const enemy of project.enemies) {
+    for (const pattern of enemy.patterns ?? []) {
+      const p = enemyPatternProblem(pattern);
+      if (p) {
+        push({
+          severity: 'error',
+          code: 'ENEMY_PATTERN_INVALID',
+          message: `적 "${enemy.name}" 패턴 "${pattern.name}": ${p}.`,
+          weaponId: project.weapons[0]?.id ?? '',
+          enemyId: enemy.id,
+          targetId: pattern.id,
+          targetKind: 'enemy',
+        });
+      }
+    }
+  }
+
   raw.sort(
     (a, b) =>
       SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
@@ -381,8 +523,42 @@ export function validateProject(project: CombatProject): ValidationIssue[] {
   );
   return raw.map(({ order: _order, ...issue }, i) => ({
     ...issue,
-    id: `${issue.code}:${issue.moveId ?? issue.weaponId}:${issue.targetId ?? '-'}:${i}`,
+    id: `${issue.code}:${issue.moveId ?? issue.enemyId ?? issue.weaponId}:${issue.targetId ?? '-'}:${i}`,
   }));
+}
+
+/**
+ * Describes why an enemy attack pattern breaks its frame invariant
+ * (0 <= telegraphStart <= activeStart <= activeEnd <= recoveryEnd <= totalFrames-1,
+ * parryStart <= parryEnd inside [0, totalFrames-1]), or null when it is fine.
+ */
+export function enemyPatternProblem(p: EnemyAttackPattern): string | null {
+  const T = p.totalFrames;
+  if (!isInt(T) || T < 1) return `총 프레임(${T})은 1 이상의 정수여야 합니다`;
+  const frames = [p.telegraphStart, p.activeStart, p.activeEnd, p.recoveryEnd, p.parryStart, p.parryEnd];
+  if (!frames.every(isInt)) return '프레임은 정수여야 합니다';
+  const last = T - 1;
+  const chain: [string, number][] = [
+    ['0', 0],
+    ['예고 시작', p.telegraphStart],
+    ['판정 시작', p.activeStart],
+    ['판정 끝', p.activeEnd],
+    ['후딜 끝', p.recoveryEnd],
+    ['마지막 프레임', last],
+  ];
+  for (let i = 1; i < chain.length; i++) {
+    const [aLabel, a] = chain[i - 1];
+    const [bLabel, b] = chain[i];
+    if (a > b) return `${aLabel}(${a}) ≤ ${bLabel}(${b}) 순서가 깨졌습니다 (0 ≤ 예고 ≤ 판정 시작 ≤ 판정 끝 ≤ 후딜 끝 ≤ ${last})`;
+  }
+  if (p.parryStart > p.parryEnd) return `패리 시작(${p.parryStart})이 패리 끝(${p.parryEnd})보다 큽니다`;
+  if (p.parryStart < 0 || p.parryEnd > last) return `패리 구간 ${p.parryStart}–${p.parryEnd}이 [0, ${last}]를 벗어났습니다`;
+  if (!Number.isFinite(p.damage) || p.damage < 0 || !Number.isFinite(p.poiseDamage) || p.poiseDamage < 0) {
+    return `피해(${p.damage}) / 강인도 피해(${p.poiseDamage})는 0 이상이어야 합니다`;
+  }
+  const hp = p.phaseThresholdHpPct;
+  if (hp !== undefined && (!Number.isFinite(hp) || hp < 0 || hp > 100)) return `페이즈 HP 임계값(${hp}%)은 0–100 사이여야 합니다`;
+  return null;
 }
 
 /** Describes why a hitbox has an invalid size, or null when it is fine. */

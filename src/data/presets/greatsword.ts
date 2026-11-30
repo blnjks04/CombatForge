@@ -2,9 +2,10 @@
  * Soulslike Greatsword: slow, heavy, hyper-armored swings with big poise damage.
  * 60 fps. Character faces +Z, the character's right is -X. Training dummy at z = 1.6.
  */
-import type { WeaponArchetype } from '../../types/combat';
+import type { MoveData, WeaponArchetype } from '../../types/combat';
 import { createWeapon } from '../../lib/factories';
 import { buildMove, buildRoute, grid } from './presetBuilders';
+import { type FeelSpec, attackCues, withFeel } from './presetFeel';
 
 export const GS = {
   l1: 'mv_gs_l1',
@@ -15,6 +16,36 @@ export const GS = {
   roll: 'mv_gs_roll',
   rollAtk: 'mv_gs_roll_atk',
 } as const;
+
+/**
+ * Phase 3-2 demo feel (cues, root motion): heavy, low-pitched swings; slams shake the camera.
+ * Hitboxes stay in root space (their arcs are authored as static volumes), so they travel with
+ * the root motion exactly like the character.
+ */
+const FEEL: Record<string, (m: MoveData) => FeelSpec> = {
+  // Light 1 (the move selected on boot) stays a plain, cue-free baseline: hits still shake the camera.
+  [GS.l2]: (m) => ({
+    cues: attackCues(m, { swing: 0.7, impact: 0.8, pitch: 0.78 }),
+    rootMotion: [{ startFrame: 6, endFrame: 24, forwardMeters: 0.3 }],
+  }),
+  [GS.l3]: (m) => ({
+    cues: attackCues(m, { swing: 0.75, impact: 0.9, shake: 0.55, spark: 1, pitch: 0.72 }),
+    rootMotion: [{ startFrame: 6, endFrame: 26, forwardMeters: 0.4, easing: 'ease_in_out' }],
+  }),
+  [GS.heavy]: (m) => ({
+    cues: attackCues(m, { swing: 0.85, impact: 1, shake: 0.9, shakeFrames: 22, spark: 1.2, pitch: 0.65 }),
+    rootMotion: [{ startFrame: 30, endFrame: 46, forwardMeters: 0.5, easing: 'ease_in' }],
+  }),
+  [GS.jump]: (m) => ({
+    cues: attackCues(m, { swing: 0.7, impact: 0.95, shake: 0.7, shakeFrames: 18, spark: 1, pitch: 0.75 }),
+    rootMotion: [{ startFrame: 4, endFrame: 30, forwardMeters: 1.0, easing: 'ease_in_out' }],
+  }),
+  [GS.roll]: () => ({ rootMotion: [{ startFrame: 3, endFrame: 26, forwardMeters: 2.2, easing: 'ease_out' }] }),
+  [GS.rollAtk]: (m) => ({
+    cues: attackCues(m, { swing: 0.6, impact: 0.8, spark: 0.9, pitch: 0.85 }),
+    rootMotion: [{ startFrame: 0, endFrame: 16, forwardMeters: 0.8, easing: 'ease_out' }],
+  }),
+};
 
 export function buildGreatsword(): WeaponArchetype {
   const moves = [
@@ -205,7 +236,7 @@ export function buildGreatsword(): WeaponArchetype {
     color: '#f97316',
     bladeLength: 1.6,
     dualWield: false,
-    moves,
+    moves: moves.map((m) => withFeel(m, FEEL[m.id]?.(m) ?? {})),
     comboRoutes: [
       buildRoute('rt_gs_light', 'Light 1-2-3', [GS.l1, GS.l2, GS.l3]),
       buildRoute('rt_gs_heavy', 'Light 1-2 → Charged Slam', [GS.l1, GS.l2, GS.heavy]),

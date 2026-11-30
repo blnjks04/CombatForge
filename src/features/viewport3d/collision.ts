@@ -11,9 +11,10 @@
  * distance; box(OBB)-capsule minimizes the (convex) point-to-box distance along
  * the capsule segment, which converges to the exact distance.
  */
-import { Euler, Quaternion, Vector3 } from 'three';
+import { Euler, type Matrix4, Quaternion, Vector3 } from 'three';
 import type { HitboxVolume, Vec3 } from '../../types/combat';
 import { DUMMY } from '../../lib/constants';
+import { hitboxInFrame } from './gizmoMath';
 
 export interface Capsule {
   /** Segment end points (meters). */
@@ -200,20 +201,35 @@ export function intersectHitboxCapsule(hb: HitboxVolume, cap: Capsule = getDummy
 }
 
 /**
+ * Character-root-space frame of an attached hitbox at a given move frame (bone / socket matrix),
+ * or null when the hitbox renders in plain root space at that frame.
+ */
+export type AttachFrameAt = (frame: number) => Matrix4 | null;
+
+/**
  * First frame in [hb.startFrame .. min(hb.endFrame, untilFrame)] at which the hitbox
- * overlaps the capsule, or null. Hitboxes are authored in fixed character space, so
- * the result only depends on the hitbox itself, but the scan keeps the contract explicit.
+ * overlaps the capsule, or null. Root-space hitboxes do not move between frames, so the test
+ * is evaluated once (the first overlapping frame is `start`). With `attachFrameAt` (hitboxes
+ * attached to an animated bone / socket) every frame of the range is tested with the hitbox
+ * transformed into root space.
  */
 export function findContactFrame(
   hb: HitboxVolume,
   untilFrame: number,
   cap: Capsule = getDummyCapsule(),
+  attachFrameAt?: AttachFrameAt,
 ): { frame: number; result: CollisionResult } | null {
   const start = Math.max(0, Math.round(hb.startFrame));
   const end = Math.min(Math.round(hb.endFrame), Math.floor(untilFrame));
   if (end < start) return null;
-  // The volume does not move between frames, so the overlap test is identical for every
-  // frame of the scan range: evaluate it once; the first overlapping frame is `start`.
+  if (attachFrameAt) {
+    for (let f = start; f <= end; f++) {
+      const m = attachFrameAt(f);
+      const result = intersectHitboxCapsule(m ? hitboxInFrame(hb, m) : hb, cap);
+      if (result.hit) return { frame: f, result };
+    }
+    return null;
+  }
   const result = intersectHitboxCapsule(hb, cap);
   return result.hit ? { frame: start, result } : null;
 }

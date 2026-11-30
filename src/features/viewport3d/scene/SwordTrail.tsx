@@ -7,6 +7,7 @@ import { computePose, getMotionTiming } from '../pose';
 import { type Side, getBladeSegment } from '../skeleton';
 import { getWeaponSpec, getWeaponTipDistance } from '../weaponGeometry';
 import { selectMoveWeapon } from '../useViewportData';
+import { selectUsesCustomRig, useModelStore } from '../modelStore';
 
 /** Sub-frame samples per frame, for a smooth ribbon even on short active windows. */
 const SUBSTEPS = 4;
@@ -67,6 +68,12 @@ export function SwordTrail({ side }: { side: Side }) {
   const tmp = useMemo(() => ({ seg: [new Vector3(), new Vector3()] as [Vector3, Vector3], color: new Color() }), []);
 
   useFrame(() => {
+    // The ribbon traces the procedural mannequin's blade: hide it while the GLB rig is shown.
+    if (selectUsesCustomRig(useModelStore.getState())) {
+      if (meshRef.current) meshRef.current.visible = false;
+      last.current = { move: undefined, weapon: undefined, frame: -1 };
+      return;
+    }
     const s = useCombatStore.getState();
     const move = selectActiveMove(s);
     const weapon = selectMoveWeapon(s);

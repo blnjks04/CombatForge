@@ -91,8 +91,18 @@ describe('UE5 export', () => {
   const files = exportUE5(project);
   const moveCount = project.weapons.reduce((s, w) => s + w.moves.length, 0);
 
-  it('emits header, csv, json and tags ini', () => {
-    expect(files.map((f) => f.filename)).toEqual(['CombatMoveData.h', 'DT_CombatMoves.csv', 'DT_CombatMoves.json', 'DefaultGameplayTags.ini']);
+  it('emits header, csv, json and tags ini (first, in order), then the UE5 pipeline files', () => {
+    expect(files.map((f) => f.filename)).toEqual([
+      'CombatMoveData.h',
+      'DT_CombatMoves.csv',
+      'DT_CombatMoves.json',
+      'DefaultGameplayTags.ini',
+      'import_combatforge.py',
+      'CombatNotifyStates.h',
+      'CombatNotifyStates.cpp',
+      'GA_CombatMove.h',
+      'GA_CombatMove.cpp',
+    ]);
   });
 
   it('header is a UE5 row struct', () => {

@@ -1,7 +1,7 @@
 /**
  * Lightweight, dependency-free line tokenizer for the export preview.
- * Supports cpp, csharp, gdscript, json, csv, tres, ini (and plain text).
- * Block comments carry state across lines.
+ * Supports cpp, csharp, gdscript, python, json, csv, tres, ini (and plain text).
+ * Block comments and Python triple-quoted strings carry state across lines.
  */
 import type { ExportFile } from './exportCommon';
 
@@ -27,13 +27,21 @@ const GD_KEYWORDS = new Set(
 const GD_TYPES = new Set(
   'int float bool String StringName Vector2 Vector3 Basis Transform3D Array Dictionary PackedStringArray Resource Shape3D SphereShape3D CapsuleShape3D BoxShape3D Node Node3D'.split(' '),
 );
-const TRES_TYPES = new Set('ExtResource SubResource Vector3 Vector2 Array PackedStringArray Color Transform3D Basis'.split(' '));
+const PY_KEYWORDS = new Set(
+  'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield self cls'.split(' '),
+);
+const PY_BUILTINS = new Set(
+  'abs all any bool dict dir enumerate float format getattr globals hasattr int isinstance len list max min object open print range round set setattr sorted str sum super tuple type zip Exception ValueError KeyError TypeError RuntimeError'.split(' '),
+);
+const TRES_TYPES =new Set('ExtResource SubResource Vector3 Vector2 Array PackedStringArray Color Transform3D Basis'.split(' '));
 
 const NUM_RE = /^-?(?:0x[0-9a-fA-F]+|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+)[fFuUlL]?/;
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
 
 export interface TokenizeState {
   inBlockComment: boolean;
+  /** Open Python triple-quote delimiter while inside a multi-line string, else null. */
+  pyTriple?: string | null;
 }
 
 function readString(line: string, i: number, q: string): number {
@@ -143,6 +151,113 @@ function codeLine(line: string, lang: 'cpp' | 'csharp' | 'gdscript', state: Toke
     }
     push(/[{}()[\];,.<>:=+\-*/!&|?]/.test(ch) ? 'punct' : 'plain', ch);
     prevNonSpace = ch;
+    i++;
+  }
+  return out;
+}
+
+const PY_STRING_START = /^([rRbBuUfF]{0,2})("""|'''|"|')/;
+const PY_NUM_RE = /^(?:0[xXoObB][0-9a-fA-F_]+|\d[\d_]*\.?[\d_]*(?:[eE][+-]?\d+)?|\.\d+)j?/;
+
+/** Python: # comments, '' "" and multi-line triple-quoted strings (with prefixes), decorators, numbers. */
+function pythonLine(line: string, state: TokenizeState): Token[] {
+  const out: Token[] = [];
+  const push = (kind: TokenKind, text: string) => {
+    if (!text) return;
+    const last = out[out.length - 1];
+    if (last && last.kind === kind) last.text += text;
+    else out.push({ kind, text });
+  };
+  /** End index (exclusive) of a triple-quoted body starting at `from`, or -1 when it continues on the next line. */
+  const tripleEnd = (from: number, delim: string) => {
+    let j = from;
+    while (j < line.length) {
+      if (line[j] === '\\') j += 2;
+      else if (line.startsWith(delim, j)) return j + 3;
+      else j++;
+    }
+    return -1;
+  };
+  let i = 0;
+  let atLineStart = true;
+  while (i < line.length) {
+    if (state.pyTriple) {
+      const end = tripleEnd(i, state.pyTriple);
+      if (end < 0) {
+        push('string', line.slice(i));
+        return out;
+      }
+      push('string', line.slice(i, end));
+      i = end;
+      state.pyTriple = null;
+      atLineStart = false;
+      continue;
+    }
+    const rest = line.slice(i);
+    const ch = line[i];
+    if (ch === '#') {
+      push('comment', rest);
+      break;
+    }
+    const str = PY_STRING_START.exec(rest);
+    if (str && (str[1] === '' || !/[A-Za-z0-9_]/.test(line[i - 1] ?? ''))) {
+      const [, prefix, q] = str;
+      const bodyStart = i + prefix.length + q.length;
+      if (q.length === 3) {
+        const end = tripleEnd(bodyStart, q);
+        if (end < 0) {
+          push('string', rest);
+          state.pyTriple = q;
+          return out;
+        }
+        push('string', line.slice(i, end));
+        i = end;
+      } else {
+        const end = readString(line, i + prefix.length, q);
+        push('string', line.slice(i, end));
+        i = end;
+      }
+      atLineStart = false;
+      continue;
+    }
+    if (ch === '@' && atLineStart) {
+      const m = /^@[A-Za-z_][A-Za-z0-9_.]*/.exec(rest);
+      const text = m ? m[0] : '@';
+      push('macro', text);
+      i += text.length;
+      atLineStart = false;
+      continue;
+    }
+    if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(line[i + 1] ?? ''))) {
+      const m = PY_NUM_RE.exec(rest);
+      if (m) {
+        push('number', m[0]);
+        i += m[0].length;
+        atLineStart = false;
+        continue;
+      }
+    }
+    const id = IDENT_RE.exec(rest);
+    if (id) {
+      const word = id[0];
+      const after = line.slice(i + word.length).match(/^\s*(.)/)?.[1] ?? '';
+      let kind: TokenKind = 'plain';
+      if (PY_KEYWORDS.has(word)) kind = 'keyword';
+      else if (PY_BUILTINS.has(word)) kind = 'type';
+      else if (/^[A-Z][A-Z0-9_]+$/.test(word)) kind = 'macro';
+      else if (after === '(') kind = 'func';
+      push(kind, word);
+      i += word.length;
+      atLineStart = false;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      push('plain', ch);
+      i++;
+      continue;
+    }
+    push(/[{}()[\];,.<>:=+\-*/!&|%~^]/.test(ch) ? 'punct' : 'plain', ch);
+    atLineStart = false;
     i++;
   }
   return out;
@@ -285,10 +400,12 @@ function merge(tokens: Token[]): Token[] {
 /** Tokenizes a whole file into lines of tokens. */
 export function tokenizeLines(content: string, language: Lang): Token[][] {
   const lines = content.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
-  const state: TokenizeState = { inBlockComment: false };
+  const state: TokenizeState = { inBlockComment: false, pyTriple: null };
   return lines.map((line, idx) => {
     if (!line) return [];
     switch (language) {
+      case 'python':
+        return pythonLine(line, state);
       case 'cpp':
       case 'csharp':
       case 'gdscript':

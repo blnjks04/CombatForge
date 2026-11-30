@@ -1,10 +1,11 @@
-import { memo, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useMemo, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Crosshair } from 'lucide-react';
 import type { FrameWindow, FrameWindowType, HitboxVolume } from '../../types/combat';
 import { WINDOW_TYPE_META } from '../../lib/constants';
 import { useCombatStore } from '../../store/useCombatStore';
 import { layoutLanes, newWindowRange, pxToFrame, readableTextColor, tickSpacing, type DragMode, type FrameRange } from './timelineMath';
 import { startRangeDrag } from './rangeDrag';
+import { markSelected } from './selectionFocus';
 import { GUTTER_W, HANDLE_W, HITBOX_COLOR, HITBOX_ROW_H, ROW_H, SMALL_BLOCK_PX, SUB_LANE_H } from './layout';
 
 /** Frame grid painted behind a lane (minor = every frame, major = label step). */
@@ -24,15 +25,17 @@ interface BlockProps {
   top: number;
   height: number;
   selected: boolean;
-  variant: 'window' | 'hitbox';
+  variant: 'window' | 'hitbox' | 'rootmotion';
   color: string;
   label: string;
   tooltip: string;
   onHandleDown: (e: ReactPointerEvent<HTMLElement>, mode: DragMode) => void;
+  /** Decoration drawn inside the block behind the text (e.g. the root-motion curve). */
+  overlay?: ReactNode;
 }
 
 /** One draggable range bar with start / end resize handles. */
-const RangeBlock = memo(function RangeBlock({
+export const RangeBlock = memo(function RangeBlock({
   testId,
   range,
   ppf,
@@ -44,12 +47,24 @@ const RangeBlock = memo(function RangeBlock({
   label,
   tooltip,
   onHandleDown,
+  overlay,
 }: BlockProps) {
   const left = range.startFrame * ppf;
   const width = Math.max(1, (range.endFrame - range.startFrame + 1) * ppf);
   const small = width < SMALL_BLOCK_PX;
   const len = range.endFrame - range.startFrame + 1;
-  const text = width >= 78 ? `${range.startFrame}–${range.endFrame} · ${len}f` : width >= 40 ? `${range.startFrame}–${range.endFrame}` : width >= 20 ? `${len}` : '';
+  const text =
+    variant === 'rootmotion'
+      ? width >= 40
+        ? label
+        : ''
+      : width >= 78
+        ? `${range.startFrame}–${range.endFrame} · ${len}f`
+        : width >= 40
+          ? `${range.startFrame}–${range.endFrame}`
+          : width >= 20
+            ? `${len}`
+            : '';
   const fg = variant === 'window' ? readableTextColor(color) : '#fff7ed';
 
   const style: CSSProperties =
@@ -65,7 +80,19 @@ const RangeBlock = memo(function RangeBlock({
             ? `0 0 0 2px #f8fafc, 0 0 0 4px ${color}66, 0 2px 8px rgba(0,0,0,0.6)`
             : `inset 0 0 0 1px ${color}, inset 0 1px 0 rgba(255,255,255,0.25)`,
         }
-      : {
+      : variant === 'rootmotion'
+        ? {
+            left,
+            width,
+            top,
+            height,
+            color: fg,
+            background: `linear-gradient(to bottom, ${color}70, ${color}38)`,
+            boxShadow: selected
+              ? `0 0 0 2px #f8fafc, 0 0 0 4px ${color}66, 0 2px 8px rgba(0,0,0,0.6)`
+              : `inset 0 0 0 1px ${color}`,
+          }
+        : {
           left,
           width,
           top,
@@ -92,13 +119,14 @@ const RangeBlock = memo(function RangeBlock({
       title={tooltip}
       onPointerDown={(e) => onHandleDown(e, 'move')}
     >
+      {overlay}
       {variant === 'hitbox' && width >= 30 && (
         <Crosshair size={10} className="ml-1 shrink-0 opacity-90" aria-hidden="true" />
       )}
       {text && (
         <span
-          className={`num pointer-events-none truncate px-1.5 font-mono text-[10px] leading-none font-semibold ${
-            variant === 'hitbox' ? 'drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]' : ''
+          className={`num pointer-events-none relative truncate px-1.5 font-mono text-[10px] leading-none font-semibold ${
+            variant !== 'window' ? 'drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]' : ''
           }`}
         >
           {variant === 'hitbox' && width >= 120 ? `${label} · ${text}` : text}
@@ -161,6 +189,7 @@ export const WindowTrack = memo(function WindowTrack({
     if (e.button !== 0) return;
     const s = useCombatStore.getState();
     s.selectWindow(win.id);
+    markSelected('window');
     startRangeDrag(e, {
       mode,
       range: win,
@@ -251,6 +280,7 @@ export const HitboxLane = memo(function HitboxLane({ hitbox, moveId, totalFrames
     const s = useCombatStore.getState();
     s.selectHitbox(hitbox.id);
     s.selectWindow(null);
+    markSelected('hitbox');
     startRangeDrag(e, {
       mode,
       range: hitbox,
@@ -274,6 +304,7 @@ export const HitboxLane = memo(function HitboxLane({ hitbox, moveId, totalFrames
           const s = useCombatStore.getState();
           s.selectHitbox(hitbox.id);
           s.selectWindow(null);
+          markSelected('hitbox');
         }}
       >
         <Crosshair size={11} className="shrink-0" style={{ color: HITBOX_COLOR }} aria-hidden="true" />

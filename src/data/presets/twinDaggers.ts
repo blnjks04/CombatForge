@@ -3,9 +3,10 @@
  * 60 fps. Character faces +Z; the RIGHT blade sits at -X, the LEFT blade at +X.
  * Training dummy at z = 1.6.
  */
-import type { WeaponArchetype } from '../../types/combat';
+import type { MoveData, WeaponArchetype } from '../../types/combat';
 import { createWeapon } from '../../lib/factories';
 import { buildMove, buildRoute, grid } from './presetBuilders';
+import { type FeelSpec, attackCues, withFeel } from './presetFeel';
 
 export const TD = {
   l1: 'mv_td_l1',
@@ -19,6 +20,20 @@ export const TD = {
 
 const R = -0.22;
 const L = 0.22;
+
+/** Phase 3-2 demo feel (cues, root motion): light, high-pitched flurries; quickstep / lunge travel. */
+const FEEL: Record<string, (m: MoveData) => FeelSpec> = {
+  [TD.l1]: (m) => ({ cues: attackCues(m, { swing: 0.45, impact: 0.5, pitch: 1.25 }) }),
+  [TD.l2]: (m) => ({ cues: attackCues(m, { swing: 0.45, impact: 0.5, pitch: 1.3 }) }),
+  [TD.l3]: (m) => ({ cues: attackCues(m, { swing: 0.5, impact: 0.55, spark: 0.5, pitch: 1.25 }) }),
+  [TD.l4]: (m) => ({ cues: attackCues(m, { swing: 0.55, impact: 0.7, shake: 0.4, spark: 0.8, pitch: 1.15 }) }),
+  [TD.spin]: (m) => ({ cues: attackCues(m, { swing: 0.5, impact: 0.55, shake: 0.35, pitch: 1.2 }) }),
+  [TD.lunge]: (m) => ({
+    cues: attackCues(m, { swing: 0.55, impact: 0.7, spark: 0.7, pitch: 1.2 }),
+    rootMotion: [{ startFrame: 0, endFrame: 10, forwardMeters: 0.5, easing: 'ease_out' }],
+  }),
+  [TD.quickstep]: () => ({ rootMotion: [{ startFrame: 1, endFrame: 14, forwardMeters: 1.4, easing: 'ease_out' }] }),
+};
 
 export function buildTwinDaggers(): WeaponArchetype {
   const moves = [
@@ -234,7 +249,7 @@ export function buildTwinDaggers(): WeaponArchetype {
     color: '#a3e635',
     bladeLength: 0.45,
     dualWield: true,
-    moves,
+    moves: moves.map((m) => withFeel(m, FEEL[m.id]?.(m) ?? {})),
     comboRoutes: [
       buildRoute('rt_td_flurry', 'Flurry 1-2-3-4', [TD.l1, TD.l2, TD.l3, TD.l4]),
       buildRoute('rt_td_spin', 'Flurry 1-2-3 → Spin Flurry', [TD.l1, TD.l2, TD.l3, TD.spin]),

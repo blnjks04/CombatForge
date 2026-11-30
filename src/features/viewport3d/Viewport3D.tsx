@@ -5,7 +5,10 @@ import { Scene } from './scene/Scene';
 import { CAMERA_PRESETS } from './viewStore';
 import { ViewportHud, ViewportLegend } from './ViewportHud';
 import { HitPopupsOverlay } from './HitPopupsOverlay';
+import { RootMotionRuler } from './RootMotionRuler';
 import { ViewportToolbar } from './ViewportToolbar';
+import { useModelDropzone } from './ViewportDropzone';
+import { useGizmoHotkeys } from './useGizmoHotkeys';
 
 function detectWebGL(): boolean {
   try {
@@ -68,14 +71,16 @@ class ViewportErrorBoundary extends Component<{ children: ReactNode; onRetry: ()
   }
 }
 
-/** 3D action preview: procedural mannequin, weapon, trail, hitboxes, dummy + HUD. */
+/** 3D action preview: procedural mannequin or imported GLB rig, weapon, trail, hitboxes + gizmo, dummy + HUD. */
 export function Viewport3D() {
   const [webgl] = useState(detectWebGL);
   const [attempt, setAttempt] = useState(0);
   const iso = CAMERA_PRESETS.iso;
+  const drop = useModelDropzone();
+  useGizmoHotkeys();
 
   return (
-    <section className="panel relative isolate h-full" data-testid="viewport3d">
+    <section className="panel relative isolate h-full" data-testid="viewport3d" {...drop.handlers}>
       <div className="@container relative min-h-0 flex-1">
         {webgl ? (
           <ViewportErrorBoundary onRetry={() => setAttempt((a) => a + 1)}>
@@ -98,12 +103,14 @@ export function Viewport3D() {
           />
         )}
         {webgl && <HitPopupsOverlay />}
+        {webgl && <RootMotionRuler />}
         <ViewportHud />
         <ViewportToolbar />
         <ViewportLegend />
         <div className="pointer-events-none absolute right-2 bottom-2 hidden rounded bg-forge-950/60 px-1.5 py-0.5 text-[10px] text-slate-400 @4xl:block">
-          Drag: orbit · Right-drag: pan · Wheel: zoom · Click a hitbox to select
+          Drag: orbit · Right-drag: pan · Wheel: zoom · Click a hitbox to select · W/E/R: move/rotate/scale gizmo
         </div>
+        {drop.overlay}
       </div>
     </section>
   );

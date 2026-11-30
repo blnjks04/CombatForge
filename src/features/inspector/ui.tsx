@@ -60,6 +60,7 @@ export function MiniNumberInput({
   title,
   testId,
   className = 'w-14',
+  disabled,
 }: {
   value: number | null;
   onChange: (v: number | null) => void;
@@ -73,6 +74,7 @@ export function MiniNumberInput({
   title?: string;
   testId?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   const [text, setText] = useState(() => (value === null ? '' : String(value)));
   const [focused, setFocused] = useState(false);
@@ -100,6 +102,7 @@ export function MiniNumberInput({
       aria-label={ariaLabel}
       title={title}
       data-testid={testId}
+      disabled={disabled}
       onClick={(e) => e.stopPropagation()}
       onFocus={() => setFocused(true)}
       onBlur={() => {

@@ -9,7 +9,7 @@ import type {
   PlayerStats,
   WeaponArchetype,
 } from '../types/combat';
-import { DEFAULT_FPS } from './constants';
+import { DEFAULT_FPS, ROOT_BONE } from './constants';
 
 /**
  * Shared, pure combat math. Every feature (timeline, viewport, inspector, combos,
@@ -268,4 +268,27 @@ export function findEnemy(project: CombatProject, enemyId: string | null | undef
 export function getRootMoves(weapon: WeaponArchetype): MoveData[] {
   const targeted = new Set(weapon.moves.flatMap((m) => m.nextCombos.map((l) => l.targetMoveId)));
   return weapon.moves.filter((m) => !targeted.has(m.id));
+}
+
+// ---------------------------------------------------------------- v2 helpers
+
+/** Bone a hitbox is attached to ('root' when unset or blank). */
+export function getAttachBone(hb: Pick<HitboxVolume, 'attachBone'>): string {
+  const b = hb.attachBone?.trim();
+  return b ? b : ROOT_BONE;
+}
+
+/** Root motion segments sorted by start frame (empty when the move has none). */
+export function getRootMotion(move: Pick<MoveData, 'rootMotion'>) {
+  return [...(move.rootMotion ?? [])].sort((a, b) => a.startFrame - b.startFrame);
+}
+
+/** Feedback cues sorted by frame (empty when the move has none). */
+export function getFeedbackCues(move: Pick<MoveData, 'feedbackCues'>) {
+  return [...(move.feedbackCues ?? [])].sort((a, b) => a.frame - b.frame);
+}
+
+/** Cues whose frame lies in the half-open interval (fromFrame, toFrame] — used to fire cues during playback. */
+export function getCuesCrossed(move: Pick<MoveData, 'feedbackCues'>, fromFrame: number, toFrame: number) {
+  return (move.feedbackCues ?? []).filter((c) => c.frame > fromFrame && c.frame <= toFrame);
 }

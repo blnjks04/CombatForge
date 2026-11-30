@@ -2,7 +2,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Info, ShieldCheck } from 'luc
 import { useMemo } from 'react';
 import type { CombatProject } from '../../types/combat';
 import { useCombatStore } from '../../store/useCombatStore';
-import { ISSUE_CODE_LABELS, countBySeverity, type IssueSeverity, type ValidationIssue } from './validator';
+import { countBySeverity, issueCodeLabel, type IssueSeverity, type ValidationIssue } from './validator';
 import { useExportUiStore } from './exportUiStore';
 import { navigateToIssue } from './navigateToIssue';
 
@@ -16,6 +16,11 @@ const SEVERITIES: IssueSeverity[] = ['error', 'warning', 'info'];
 function locationLabel(project: CombatProject, issue: ValidationIssue): string {
   const weapon = project.weapons.find((w) => w.id === issue.weaponId);
   const move = weapon?.moves.find((m) => m.id === issue.moveId);
+  if (issue.targetKind === 'enemy') {
+    const enemy = project.enemies.find((e) => e.id === issue.enemyId);
+    const pattern = enemy?.patterns?.find((p) => p.id === issue.targetId);
+    return [enemy ? `적: ${enemy.name}` : undefined, pattern ? `패턴: ${pattern.name}` : undefined].filter(Boolean).join(' › ');
+  }
   const route = issue.targetKind === 'route' ? weapon?.comboRoutes.find((r) => r.id === issue.targetId) : undefined;
   return [weapon?.name, move?.name, route ? `루트: ${route.name}` : undefined].filter(Boolean).join(' › ');
 }
@@ -73,7 +78,7 @@ export function ValidatorPanel({ issues }: { issues: ValidationIssue[] }) {
             <CheckCircle2 className="h-10 w-10 text-emerald-400" />
             <div className="text-sm font-semibold text-emerald-300">문제가 없습니다</div>
             <div className="text-xs text-forge-300">
-              동작 {moveCount}개의 프레임 범위, 히트박스, 콤보 링크, 루트, 스태미나를 모두 검사했습니다.
+              동작 {moveCount}개의 프레임 범위, 히트박스, 콤보 링크, 루트, 스태미나, 루트 모션, 피드백 큐, UE 몽타주 경로와 적 패턴을 모두 검사했습니다.
             </div>
           </div>
         ) : visible.length === 0 ? (
@@ -88,7 +93,13 @@ export function ValidatorPanel({ issues }: { issues: ValidationIssue[] }) {
                   <button
                     className="group flex w-full items-start gap-2 px-3 py-2 text-left transition-colors hover:bg-forge-800"
                     onClick={() => navigateToIssue(issue)}
-                    title={issue.targetKind === 'route' ? 'Combo Graph에서 루트 열기' : 'Studio에서 해당 동작 열기'}
+                    title={
+                      issue.targetKind === 'route'
+                        ? 'Combo Graph에서 루트 열기'
+                        : issue.targetKind === 'enemy'
+                          ? 'Duel Arena에서 적 패턴 열기'
+                          : 'Studio에서 해당 동작 열기'
+                    }
                     data-testid="validator-issue"
                     data-severity={issue.severity}
                     data-code={issue.code}
@@ -98,7 +109,7 @@ export function ValidatorPanel({ issues }: { issues: ValidationIssue[] }) {
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <span className="badge font-mono normal-case">{issue.code}</span>
-                        <span className="truncate text-[10px] text-forge-300">{ISSUE_CODE_LABELS[issue.code]}</span>
+                        <span className="truncate text-[10px] text-forge-300">{issueCodeLabel(issue.code)}</span>
                       </span>
                       <span className="mt-1 block text-xs leading-snug text-slate-200">{issue.message}</span>
                       <span className="mt-0.5 block truncate text-[10px] text-forge-400 group-hover:text-ember-300">

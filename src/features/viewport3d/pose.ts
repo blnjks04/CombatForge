@@ -710,6 +710,13 @@ export function samplePoseAt(motionType: MotionType, u: number): Pose {
   return sampleTrack(COMPILED[motionType] ?? COMPILED.horizontal_slash, u);
 }
 
+/** True when the move authors root motion that translates the character (forward / lateral). */
+export function hasRootTranslation(move: Pick<MoveData, 'rootMotion'>): boolean {
+  return !!move.rootMotion?.some(
+    (s) => (Number.isFinite(s.forwardMeters) && s.forwardMeters !== 0) || (Number.isFinite(s.lateralMeters) && s.lateralMeters !== 0),
+  );
+}
+
 /**
  * Deterministic mannequin pose for `move` at `frame` (fractional frames allowed).
  * Pure: depends only on (move, frame).
@@ -720,6 +727,13 @@ export function computePose(move: MoveData, frame: number, timing?: MotionTiming
   if (move.motionType === 'dodge') {
     // Keep the rolling body on the ground: snap the lowest body point to y = 0.
     pose.rootOffset[1] -= getBodyMinY(pose);
+    // The procedural roll bakes ~1.6 m of travel into the pose. When the move authors its own
+    // root motion (applied by the viewport's CharacterRoot / the duel engine), roll in place so
+    // the travel is not counted twice.
+    if (hasRootTranslation(move)) {
+      pose.rootOffset[0] = 0;
+      pose.rootOffset[2] = 0;
+    }
   }
   return pose;
 }

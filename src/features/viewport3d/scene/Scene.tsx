@@ -2,11 +2,19 @@ import { Grid, OrbitControls } from '@react-three/drei';
 import { CAMERA_PRESETS } from '../viewStore';
 import { useViewportUi } from '../viewStore';
 import { CameraRig } from './CameraRig';
+import { CameraShakeRig } from './CameraShakeRig';
+import { CharacterRoot } from './CharacterRoot';
+import { CustomRig } from './CustomRig';
+import { HitboxGizmo } from './HitboxGizmo';
 import { Hitboxes } from './Hitboxes';
 import { Mannequin } from './Mannequin';
+import { useModelStore } from '../modelStore';
 import { SwordTrail } from './SwordTrail';
 import { TrainingDummy } from './TrainingDummy';
 import { PopupProjector } from '../HitPopupsOverlay';
+import { RootMotionGuides } from './RootMotionGuides';
+import { CueSparks } from './CueSparks';
+import { SceneErrorBoundary } from './SceneErrorBoundary';
 
 const BG = '#0a0e15';
 
@@ -14,6 +22,8 @@ const BG = '#0a0e15';
 export function Scene() {
   const showTrail = useViewportUi((s) => s.showTrail);
   const showDummy = useViewportUi((s) => s.showDummy);
+  const customRig = useModelStore((s) => s.mode === 'custom' && s.model !== null);
+  const modelId = useModelStore((s) => s.model?.id ?? null);
   return (
     <>
       <color attach="background" args={[BG]} />
@@ -65,14 +75,34 @@ export function Scene() {
         <meshBasicMaterial color="#f97316" transparent opacity={0.45} toneMapped={false} />
       </mesh>
 
-      <Mannequin />
-      {showTrail && (
-        <>
-          <SwordTrail side="R" />
-          <SwordTrail side="L" />
-        </>
-      )}
-      <Hitboxes />
+      {/* Phase 3: CharacterRoot applies root motion (E); CustomRig + HitboxGizmo (A) work in its local space. */}
+      <CharacterRoot>
+        {customRig ? (
+          // A broken GLB (bad skin / clip) falls back to the procedural mannequin, not a dead viewport.
+          <SceneErrorBoundary name="GLB rig" resetKey={modelId} fallback={<Mannequin />}>
+            <CustomRig />
+          </SceneErrorBoundary>
+        ) : (
+          <Mannequin />
+        )}
+        {showTrail && (
+          <>
+            <SwordTrail side="R" />
+            <SwordTrail side="L" />
+          </>
+        )}
+        <Hitboxes />
+        <SceneErrorBoundary name="Hitbox gizmo">
+          <HitboxGizmo />
+        </SceneErrorBoundary>
+      </CharacterRoot>
+      {/* World-space feel overlays (outside CharacterRoot): origin ghost / path / ruler, vfx_spark bursts. */}
+      <SceneErrorBoundary name="Root motion guides">
+        <RootMotionGuides />
+      </SceneErrorBoundary>
+      <SceneErrorBoundary name="Spark VFX">
+        <CueSparks />
+      </SceneErrorBoundary>
       {showDummy && (
         <>
           <TrainingDummy />
@@ -90,6 +120,8 @@ export function Scene() {
         maxPolarAngle={Math.PI * 0.495}
       />
       <CameraRig />
+      {/* Must stay after CameraRig: its apply step (priority 0) runs after the preset animation. */}
+      <CameraShakeRig />
     </>
   );
 }

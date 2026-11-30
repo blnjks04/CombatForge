@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react';
-import { Box, Copy, Plus, Trash2 } from 'lucide-react';
+import { Bone, Box, Copy, Plus, Trash2 } from 'lucide-react';
 import { NumberField } from '../../components/ui/NumberField';
 import { HITBOX_SHAPES, HITBOX_SHAPE_LABELS } from '../../lib/constants';
-import { computeHitDamage, computeHitPoise, isFrameInRange, rangeLength } from '../../lib/combatMath';
+import { computeHitDamage, computeHitPoise, getAttachBone, isFrameInRange, rangeLength } from '../../lib/combatMath';
 import { useCombatStore } from '../../store/useCombatStore';
 import type { EnemyProfile, HitboxShape, HitboxVolume, MoveData, PlayerStats, Vec3 } from '../../types/combat';
 import { convertHitboxScale, editRangeEdge, fmt } from './inspectorLogic';
 import { MiniNumberInput, Section, SliderRow } from './ui';
+import { useAttachBoneOptions, useModelStore } from '../viewport3d/modelStore';
+import { markSelected } from '../timeline/selectionFocus';
 
 const st = () => useCombatStore.getState();
 const AXES = ['X', 'Y', 'Z'] as const;
@@ -56,7 +58,10 @@ export function HitboxSection({
                 key={h.id}
                 data-testid={`hitbox-item-${h.id}`}
                 aria-selected={isSel}
-                onClick={() => st().selectHitbox(h.id)}
+                onClick={() => {
+                  st().selectHitbox(h.id);
+                  markSelected('hitbox');
+                }}
                 className={`group flex cursor-pointer items-center gap-1.5 rounded border px-1.5 py-1 transition-colors ${
                   isSel ? 'border-ember-500/60 bg-ember-500/10' : 'border-transparent hover:bg-forge-800'
                 }`}
@@ -179,6 +184,8 @@ function HitboxEditor({
         </div>
       </div>
 
+      <AttachBoneSelect move={move} hb={hb} />
+
       <div className="flex items-end gap-2">
         <div className="flex flex-col gap-1">
           <span className="label">Frames</span>
@@ -281,6 +288,46 @@ function HitboxEditor({
           onChange={(v) => update({ poiseMultiplier: v }, 'poisemul')}
         />
       </div>
+    </div>
+  );
+}
+
+/** Bone / socket the hitbox follows. Keeps an unknown (not loaded) bone selectable so data is never lost. */
+function AttachBoneSelect({ move, hb }: { move: MoveData; hb: HitboxVolume }) {
+  const options = useAttachBoneOptions();
+  const customRig = useModelStore((s) => (s.mode === 'custom' && s.model ? s.model.fileName : null));
+  const current = getAttachBone(hb);
+  const missing = !options.includes(current);
+  const id = `hb-bone-${hb.id}`;
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="label flex items-center justify-between" htmlFor={id}>
+        <span className="flex items-center gap-1">
+          <Bone className="h-3 w-3" /> Attach bone
+        </span>
+        <span className="text-[10px] font-normal text-forge-400 normal-case">
+          {options.length <= 1 ? 'root only' : customRig ? `${customRig} · ${options.length - 1} bones` : `Mannequin · ${options.length - 1} sockets`}
+        </span>
+      </label>
+      <select
+        id={id}
+        className="input font-mono text-[11px]"
+        value={current}
+        data-testid="select-attach-bone"
+        title="root = 캐릭터 루트 공간(루트 모션을 따라감). 본을 고르면 위치/회전이 그 본 기준이 됩니다."
+        onChange={(e) => st().setHitboxAttachBone(move.id, hb.id, e.target.value)}
+      >
+        {missing && (
+          <option value={current} title="현재 리그에 없는 본입니다 (모델 미로드). 값은 유지되며 뷰포트에서는 root 기준으로 표시됩니다.">
+            {current} (미로드)
+          </option>
+        )}
+        {options.map((b) => (
+          <option key={b} value={b}>
+            {b === 'root' ? 'root (캐릭터 루트)' : b}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

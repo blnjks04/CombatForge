@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Film } from 'lucide-react';
-import type { FrameWindow, FrameWindowType, MoveData } from '../../types/combat';
+import type { FeedbackCue, FrameWindow, FrameWindowType, MoveData, RootMotionSegment } from '../../types/combat';
 import { WINDOW_TYPES } from '../../lib/constants';
 import { useActiveMove, useCombatStore } from '../../store/useCombatStore';
 import { anchoredScrollLeft, clampZoom, DEFAULT_PX_PER_FRAME, fitZoom, zoomIn, zoomOut } from './timelineMath';
@@ -10,6 +10,7 @@ import { Ruler } from './Ruler';
 import { PlayheadLine } from './Playhead';
 import { HitboxLane, WindowTrack } from './Tracks';
 import { SelectionStrip } from './SelectionStrip';
+import { CueTrack, RootMotionTrack } from './FeelTracks';
 
 /** Bottom-center Studio panel: 60 fps frame-window timeline editor. */
 export function TimelinePanel() {
@@ -39,6 +40,8 @@ function EmptyState() {
 }
 
 const EMPTY: FrameWindow[] = [];
+const NO_SEGMENTS: RootMotionSegment[] = [];
+const NO_CUES: FeedbackCue[] = [];
 
 function TimelineEditor({ move }: { move: MoveData }) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -177,6 +180,10 @@ interface TrackAreaProps {
 const TrackArea = memo(function TrackArea({ move, ppf, frameAreaW }: TrackAreaProps) {
   const selectedWindowId = useCombatStore((s) => s.selectedWindowId);
   const selectedHitboxId = useCombatStore((s) => s.selectedHitboxId);
+  const selectedRootMotionId = useCombatStore((s) => s.selectedRootMotionId);
+  const selectedCueId = useCombatStore((s) => s.selectedCueId);
+  const segments = move.rootMotion ?? NO_SEGMENTS;
+  const cues = move.feedbackCues ?? NO_CUES;
   const total = Math.max(1, Math.round(move.totalFrames));
 
   const byType = useMemo(() => {
@@ -189,8 +196,10 @@ const TrackArea = memo(function TrackArea({ move, ppf, frameAreaW }: TrackAreaPr
     let m = total - 1;
     for (const w of move.windows) m = Math.max(m, w.endFrame);
     for (const h of move.hitboxes) m = Math.max(m, h.endFrame);
+    for (const r of segments) m = Math.max(m, r.endFrame);
+    for (const c of cues) m = Math.max(m, c.frame);
     return m;
-  }, [move.windows, move.hitboxes, total]);
+  }, [move.windows, move.hitboxes, segments, cues, total]);
 
   const contentW = Math.ceil(Math.max(frameAreaW, (Math.max(total, maxEnd + 1) + TAIL_FRAMES) * ppf));
   const endPx = total * ppf;
@@ -251,6 +260,26 @@ const TrackArea = memo(function TrackArea({ move, ppf, frameAreaW }: TrackAreaPr
           />
         ))
       )}
+
+      {/* feel section: root motion + feedback cues (appended below the existing rows) */}
+      <div className="flex border-y border-forge-700 bg-forge-850" style={{ height: SECTION_H }}>
+        <div
+          className="sticky left-0 z-20 flex shrink-0 items-center border-r border-forge-700 bg-forge-850 px-2 text-[10px] font-semibold tracking-wider text-slate-400 uppercase"
+          style={{ width: GUTTER_W }}
+        >
+          Motion & Feel
+        </div>
+        <div className="shrink-0" style={{ width: contentW }} />
+      </div>
+      <RootMotionTrack
+        segments={segments}
+        moveId={move.id}
+        totalFrames={total}
+        ppf={ppf}
+        width={contentW}
+        selectedId={selectedRootMotionId}
+      />
+      <CueTrack cues={cues} moveId={move.id} totalFrames={total} ppf={ppf} width={contentW} selectedId={selectedCueId} />
 
       {/* overlay: past-end dim, end boundary, playhead */}
       <div className="pointer-events-none absolute top-0 bottom-0 z-10" style={{ left: GUTTER_W, width: contentW }}>

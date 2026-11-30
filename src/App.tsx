@@ -6,6 +6,7 @@ import { Toaster } from './components/ui/Toaster';
 import { useHelpHotkey } from './components/ui/useHelpHotkey';
 import { BalanceSimTab } from './features/simulator';
 import { ComboGraphTab } from './features/combos';
+import { DuelArenaTab } from './features/duel';
 import { ExportTab } from './features/exporters';
 import { useTimelineHotkeys } from './features/timeline';
 import { TABS } from './lib/constants';
@@ -37,6 +38,13 @@ export default function App() {
           <div className="h-full p-2">
             <ErrorBoundary key="combo" name="Combo Graph" id="tab-combo">
               <ComboGraphTab />
+            </ErrorBoundary>
+          </div>
+        )}
+        {activeTab === 'duel' && (
+          <div className="h-full p-2">
+            <ErrorBoundary key="duel" name="Duel Arena" id="tab-duel">
+              <DuelArenaTab />
             </ErrorBoundary>
           </div>
         )}

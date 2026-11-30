@@ -19,7 +19,12 @@ interface ShortcutGroup {
  * - Global / Timeline: `features/timeline/useTimelineHotkeys.ts` (+ `rangeDrag.ts` Esc, `TimelinePanel` Ctrl+Wheel,
  *   `TransportBar` Shift+click, `Ruler` scrub, `Tracks` lane/block pointer handlers)
  * - Combo Graph: `features/combos/ComboGraphTab.tsx` keys + `ComboGraphCanvas.tsx` pointer handlers
- * - Viewport: drei `OrbitControls` defaults in `features/viewport3d/scene/Scene.tsx`, `Hitboxes.tsx` click
+ * - Viewport: drei `OrbitControls` defaults in `features/viewport3d/scene/Scene.tsx`, `Hitboxes.tsx` click,
+ *   gizmo keys `useGizmoHotkeys.ts` (W/E/R, Esc reverts a drag; Esc deselect = timeline hotkeys), drag & drop
+ *   `ViewportDropzone.tsx`, feel toggles `ViewportToolbar.tsx`
+ * - Timeline feel tracks: `features/timeline/FeelTracks.tsx` (click empty lane = add, drag = move / resize),
+ *   Delete / Esc via `useTimelineHotkeys.ts` + `selectionFocus.ts`
+ * - Duel Arena: `features/duel/useDuelControls.ts` (+ canvas pointer handlers in `DuelArenaTab.tsx`)
  * - Help / layout: `components/ui/useHelpHotkey.ts`, `components/ui/Splitter.tsx`
  */
 export const SHORTCUT_GROUPS: ShortcutGroup[] = [
@@ -44,11 +49,14 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: [['Shift', ','], ['Shift', '.']], action: '10프레임 이동' },
       { keys: [['Home'], ['End']], action: '첫 / 마지막 프레임' },
       { keys: [['Delete'], ['Backspace']], action: '선택한 윈도우 삭제 (없으면 선택한 히트박스)' },
+      { keys: [['Delete']], action: '최근 선택한 피드백 큐 / 루트 모션 구간 삭제' },
       { keys: [['Esc']], action: '선택 해제 · 드래그 중이면 드래그 취소' },
       { keys: [['Ctrl', 'Wheel']], action: '타임라인 확대 / 축소' },
       { keys: [['Shift', 'Click']], action: '◀ / ▶ 버튼: 10프레임 이동' },
       { keys: [['Click']], action: '빈 트랙: 윈도우 추가 · 눈금자: 프레임 이동(드래그로 스크럽)' },
       { keys: [['Drag']], action: '블록: 이동 · 양 끝: 길이 조절' },
+      { keys: [['Click']], action: 'Root Motion / Feedback Cues 빈 트랙: 구간 · 큐 추가' },
+      { keys: [['Drag']], action: '루트 모션 구간 · 큐: 이동 (구간 양 끝: 길이 조절)' },
     ],
   },
   {
@@ -65,12 +73,28 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   },
   {
     title: 'Viewport',
-    scope: 'Studio 탭 3D 뷰 (마우스)',
+    scope: 'Studio 탭 3D 뷰 · 키는 입력란 밖에서',
     items: [
       { keys: [['Left drag']], action: '카메라 회전 (Orbit)' },
       { keys: [['Right drag']], action: '카메라 이동 (Pan)' },
       { keys: [['Wheel']], action: '줌' },
-      { keys: [['Click']], action: '히트박스 선택' },
+      { keys: [['Click']], action: '히트박스 선택 (선택하면 기즈모 표시)' },
+      { keys: [['W']], action: '기즈모: 이동 (Move)' },
+      { keys: [['E']], action: '기즈모: 회전 (Rotate)' },
+      { keys: [['R']], action: '기즈모: 크기 (Scale)' },
+      { keys: [['Esc']], action: '드래그 중: 되돌리기 · 그 외: 선택 해제 (기즈모 분리)' },
+      { keys: [['Drop']], action: '.glb / .gltf 파일을 뷰포트에 끌어다 놓기: 캐릭터 불러오기' },
+    ],
+  },
+  {
+    title: 'Duel Arena',
+    scope: 'Duel Arena 탭 · 전투 중 · ? 를 누르면 전투 일시정지',
+    items: [
+      { keys: [['J'], ['LMB']], action: '약공격 (Light)' },
+      { keys: [['K'], ['RMB']], action: '강공격 (Heavy)' },
+      { keys: [['Space']], action: '회피 (Dodge)' },
+      { keys: [['F'], ['Shift']], action: '패리 (Parry) · 정확한 타이밍은 F 권장' },
+      { keys: [['R']], action: '전투 리셋' },
     ],
   },
   {

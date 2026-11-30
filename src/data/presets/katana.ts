@@ -2,9 +2,10 @@
  * Fast Katana: quick 8–12f startups, wide dodge-cancel windows, parry + riposte.
  * 60 fps. Character faces +Z, the character's right is -X. Training dummy at z = 1.6.
  */
-import type { WeaponArchetype } from '../../types/combat';
+import type { MoveData, WeaponArchetype } from '../../types/combat';
 import { createWeapon } from '../../lib/factories';
 import { buildMove, buildRoute, grid } from './presetBuilders';
+import { type FeelSpec, attackCues, withFeel } from './presetFeel';
 
 export const KT = {
   l1: 'mv_kt_l1',
@@ -17,6 +18,28 @@ export const KT = {
   riposte: 'mv_kt_riposte',
   sidestep: 'mv_kt_sidestep',
 } as const;
+
+/** Phase 3-2 demo feel (cues, root motion): bright, quick swings; dash / thrusts lunge forward. */
+const FEEL: Record<string, (m: MoveData) => FeelSpec> = {
+  [KT.l1]: (m) => ({ cues: attackCues(m, { swing: 0.55, impact: 0.6, spark: 0.6, pitch: 1.1 }) }),
+  [KT.l2]: (m) => ({ cues: attackCues(m, { swing: 0.55, impact: 0.6, pitch: 1.15 }) }),
+  [KT.l3]: (m) => ({ cues: attackCues(m, { swing: 0.6, impact: 0.7, shake: 0.3, spark: 0.8, pitch: 1.05 }) }),
+  [KT.l4]: (m) => ({
+    cues: attackCues(m, { swing: 0.6, impact: 0.75, spark: 0.8, pitch: 1.1 }),
+    rootMotion: [{ startFrame: 2, endFrame: 14, forwardMeters: 0.4 }],
+  }),
+  [KT.iaido]: (m) => ({ cues: attackCues(m, { swing: 0.8, impact: 0.9, shake: 0.6, shakeFrames: 16, spark: 1, pitch: 0.95 }) }),
+  [KT.dash]: (m) => ({
+    cues: attackCues(m, { swing: 0.65, impact: 0.75, spark: 0.7, pitch: 1.1 }),
+    rootMotion: [{ startFrame: 0, endFrame: 13, forwardMeters: 1.2, easing: 'ease_out' }],
+  }),
+  [KT.parry]: () => ({ cues: [{ frame: 2, type: 'sfx_swing', intensity: 0.4, pitch: 1.35 }] }),
+  [KT.riposte]: (m) => ({
+    cues: attackCues(m, { swing: 0.7, impact: 0.9, shake: 0.5, spark: 1, pitch: 1.05 }),
+    rootMotion: [{ startFrame: 0, endFrame: 9, forwardMeters: 0.5 }],
+  }),
+  [KT.sidestep]: () => ({ rootMotion: [{ startFrame: 2, endFrame: 14, forwardMeters: 0.2, lateralMeters: 1.1, easing: 'ease_out' }] }),
+};
 
 export function buildKatana(): WeaponArchetype {
   const moves = [
@@ -259,7 +282,7 @@ export function buildKatana(): WeaponArchetype {
     color: '#38bdf8',
     bladeLength: 1.0,
     dualWield: false,
-    moves,
+    moves: moves.map((m) => withFeel(m, FEEL[m.id]?.(m) ?? {})),
     comboRoutes: [
       buildRoute('rt_kt_light', 'Light 1-2-3-4', [KT.l1, KT.l2, KT.l3, KT.l4]),
       buildRoute('rt_kt_iaido', 'Light 1-2-3 → Iaido', [KT.l1, KT.l2, KT.l3, KT.iaido]),

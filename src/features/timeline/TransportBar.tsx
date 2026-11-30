@@ -1,10 +1,11 @@
 import { memo } from 'react';
-import { Pause, Play, Repeat, Scan, SkipBack, SkipForward, StepBack, StepForward, ZoomIn, ZoomOut } from 'lucide-react';
+import { Pause, Play, Repeat, Scan, SkipBack, SkipForward, StepBack, StepForward, Volume1, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react';
 import { selectActiveMove, useCombatStore } from '../../store/useCombatStore';
 import { PLAYBACK_SPEEDS } from '../../lib/constants';
 import { framesToSeconds, getPhaseAtFrame } from '../../lib/combatMath';
 import { lastFrameIndex, MAX_PX_PER_FRAME, MIN_PX_PER_FRAME } from './timelineMath';
 import { PHASE_COLORS } from './layout';
+import { resumeAudio, useAudioSettings } from '../feel/audioSynth';
 
 const PHASE_LABELS = { startup: 'Startup', active: 'Active', recovery: 'Recovery', neutral: 'Neutral' } as const;
 
@@ -40,6 +41,49 @@ export const FrameCounter = memo(function FrameCounter() {
   );
 });
 
+/** Cue SFX master: mute toggle + volume (runtime setting, persisted in localStorage). */
+export const AudioControls = memo(function AudioControls() {
+  const muted = useAudioSettings((s) => s.muted);
+  const volume = useAudioSettings((s) => s.volume);
+  const silent = muted || volume <= 0;
+  const Icon = silent ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
+  return (
+    <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Cue sound">
+      <button
+        type="button"
+        className={`btn btn-icon ${muted ? 'btn-active' : 'btn-ghost'}`}
+        data-testid="btn-audio-mute"
+        aria-pressed={muted}
+        aria-label={muted ? 'Unmute cue sounds' : 'Mute cue sounds'}
+        title={muted ? '큐 효과음 음소거 해제' : '큐 효과음 음소거'}
+        onClick={() => {
+          void resumeAudio();
+          useAudioSettings.getState().toggleMuted();
+        }}
+      >
+        <Icon size={14} />
+      </button>
+      <input
+        type="range"
+        className="range w-16 @max-3xl:hidden"
+        min={0}
+        max={1}
+        step={0.05}
+        value={volume}
+        aria-label="Cue sound volume"
+        title={`큐 효과음 볼륨 ${Math.round(volume * 100)}%`}
+        data-testid="audio-volume"
+        onChange={(e) => {
+          const a = useAudioSettings.getState();
+          const v = Number(e.target.value);
+          a.setVolume(v);
+          if (a.muted && v > 0) a.setMuted(false);
+        }}
+      />
+    </div>
+  );
+});
+
 interface TransportBarProps {
   moveName: string;
   totalFrames: number;
@@ -66,7 +110,7 @@ export const TransportBar = memo(function TransportBar({
   const last = lastFrameIndex(totalFrames);
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden border-b border-forge-700 bg-forge-850 px-2">
+    <div className="@container flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden border-b border-forge-700 bg-forge-850 px-2">
       <div className="flex items-center gap-0.5">
         <button
           type="button"
@@ -95,7 +139,10 @@ export const TransportBar = memo(function TransportBar({
           aria-pressed={isPlaying}
           aria-label={isPlaying ? 'Pause' : 'Play'}
           title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
-          onClick={() => st().togglePlay()}
+          onClick={() => {
+            void resumeAudio(); // user gesture: unlock Web Audio for cue SFX
+            st().togglePlay();
+          }}
         >
           {isPlaying ? <Pause size={15} /> : <Play size={15} />}
         </button>
@@ -133,7 +180,7 @@ export const TransportBar = memo(function TransportBar({
         <Repeat size={14} />
       </button>
 
-      <div className="flex items-center overflow-hidden rounded border border-forge-600" role="group" aria-label="Playback speed">
+      <div className="flex shrink-0 items-center overflow-hidden rounded border border-forge-600" role="group" aria-label="Playback speed">
         {PLAYBACK_SPEEDS.map((sp) => (
           <button
             key={sp}
@@ -153,6 +200,8 @@ export const TransportBar = memo(function TransportBar({
 
       <FrameCounter />
 
+      <AudioControls />
+
       <div className="ml-1 flex min-w-0 flex-1 items-baseline gap-2 truncate text-xs" title={moveName}>
         <span className="truncate font-semibold text-slate-100" data-testid="timeline-move-name">
           {moveName}
@@ -162,7 +211,7 @@ export const TransportBar = memo(function TransportBar({
         </span>
       </div>
 
-      <div className="flex items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-0.5">
         <button
           type="button"
           className="btn btn-ghost btn-icon"
@@ -174,7 +223,7 @@ export const TransportBar = memo(function TransportBar({
         >
           <ZoomOut size={14} />
         </button>
-        <span className="num w-11 text-center text-[11px] text-forge-300" title="Pixels per frame" data-testid="timeline-zoom-level">
+        <span className="num w-11 text-center text-[11px] text-forge-300 @max-3xl:hidden" title="Pixels per frame" data-testid="timeline-zoom-level">
           {Math.round(ppf * 10) / 10}px
         </span>
         <button

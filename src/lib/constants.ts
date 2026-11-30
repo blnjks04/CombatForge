@@ -1,4 +1,13 @@
-import type { ComboInput, EnemyTier, FrameWindowType, HitboxShape, MotionType, WeaponCategory } from '../types/combat';
+import type {
+  ComboInput,
+  EnemyTier,
+  FeedbackCueType,
+  FrameWindowType,
+  HitboxShape,
+  MotionType,
+  RootMotionEasing,
+  WeaponCategory,
+} from '../types/combat';
 
 export const DEFAULT_FPS = 60;
 export const STORAGE_KEY = 'combatforge3d.project.v1';
@@ -76,11 +85,12 @@ export const WEAPON_CATEGORY_LABELS: Record<WeaponCategory, string> = {
   custom: 'Custom',
 };
 
-export type TabId = 'studio' | 'balance' | 'combo' | 'export';
+export type TabId = 'studio' | 'balance' | 'combo' | 'duel' | 'export';
 export const TABS: readonly { id: TabId; label: string }[] = [
   { id: 'studio', label: 'Studio' },
   { id: 'balance', label: 'Balance Sim' },
   { id: 'combo', label: 'Combo Graph' },
+  { id: 'duel', label: 'Duel Arena' },
   { id: 'export', label: 'Export & Validate' },
 ];
 
@@ -90,4 +100,27 @@ export const DUMMY = {
   position: [0, 0, 1.6] as [number, number, number],
   radius: 0.35,
   height: 1.8,
+};
+
+// ----------------------------------------------------------------------------- v2 (Phase 3)
+
+/** Bone name meaning "character root space" for HitboxVolume.attachBone. */
+export const ROOT_BONE = 'root';
+
+export const ROOT_MOTION_EASINGS: readonly RootMotionEasing[] = ['linear', 'ease_in', 'ease_out', 'ease_in_out'];
+export const ROOT_MOTION_EASING_LABELS: Record<RootMotionEasing, string> = {
+  linear: 'Linear',
+  ease_in: 'Ease In',
+  ease_out: 'Ease Out',
+  ease_in_out: 'Ease In-Out',
+};
+/** Track color of the Root Motion timeline row. */
+export const ROOT_MOTION_COLOR = '#f59e0b';
+
+export const FEEDBACK_CUE_TYPES: readonly FeedbackCueType[] = ['camera_shake', 'sfx_swing', 'sfx_impact', 'vfx_spark'];
+export const FEEDBACK_CUE_META: Record<FeedbackCueType, { label: string; short: string; color: string; description: string }> = {
+  camera_shake: { label: 'Camera Shake', short: 'CAM', color: '#f472b6', description: '카메라 셰이크 (트라우마 기반)' },
+  sfx_swing: { label: 'Swing SFX', short: 'SWG', color: '#a3e635', description: '휘두르기 효과음 (필터드 노이즈)' },
+  sfx_impact: { label: 'Impact SFX', short: 'IMP', color: '#fb923c', description: '타격 효과음 (저음 펀치 + 금속 배음)' },
+  vfx_spark: { label: 'Spark VFX', short: 'VFX', color: '#fde047', description: '타격 스파크 이펙트' },
 };

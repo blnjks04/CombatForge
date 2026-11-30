@@ -6,7 +6,7 @@ import type { HitboxVolume, MoveData, Vec3 } from '../../types/combat';
 import type { DamageContext } from '../../lib/combatMath';
 import { computeHitDamage, computeHitPoise, lastFrame } from '../../lib/combatMath';
 import { DUMMY } from '../../lib/constants';
-import { type Capsule, findContactFrame, getDummyCapsule } from './collision';
+import { type AttachFrameAt, type Capsule, findContactFrame, getDummyCapsule } from './collision';
 
 export interface HitEvent {
   hitbox: HitboxVolume;
@@ -34,11 +34,13 @@ export function computeHitEvents(
   move: MoveData,
   ctx: DamageContext = {},
   cap: Capsule = getDummyCapsule(),
+  /** Per-hitbox attach frames (bone / socket attached hitboxes); undefined = all in root space. */
+  attachFrames?: (hb: HitboxVolume) => AttachFrameAt | undefined,
 ): HitEvent[] {
   const last = lastFrame(move);
   const raw: Omit<HitEvent, 'cumulativePoise' | 'poiseBreak'>[] = [];
   move.hitboxes.forEach((hb) => {
-    const c = findContactFrame(hb, last, cap);
+    const c = findContactFrame(hb, last, cap, attachFrames?.(hb));
     if (!c) return;
     raw.push({
       hitbox: hb,

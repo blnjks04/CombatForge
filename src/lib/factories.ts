@@ -2,12 +2,15 @@ import type {
   ComboLink,
   ComboRoute,
   CombatProject,
+  EnemyAttackPattern,
   EnemyProfile,
+  FeedbackCue,
   FrameWindow,
   FrameWindowType,
   HitboxVolume,
   MoveData,
   PlayerStats,
+  RootMotionSegment,
   WeaponArchetype,
 } from '../types/combat';
 import { PROJECT_SCHEMA_VERSION } from '../types/combat';
@@ -146,6 +149,8 @@ export function cloneMoveWithNewIds(move: MoveData, nameSuffix = ' (Copy)'): Mov
       scale: [...h.scale] as HitboxVolume['scale'],
     })),
     nextCombos: move.nextCombos.map((l) => ({ ...l, id: createId('lnk') })),
+    ...(move.rootMotion ? { rootMotion: move.rootMotion.map((r) => ({ ...r, id: createId('rm') })) } : {}),
+    ...(move.feedbackCues ? { feedbackCues: move.feedbackCues.map((c) => ({ ...c, id: createId('cue') })) } : {}),
     graphPosition: move.graphPosition ? { x: move.graphPosition.x + 40, y: move.graphPosition.y + 40 } : undefined,
   };
 }
@@ -172,5 +177,75 @@ export function cloneWeaponWithNewIds(weapon: WeaponArchetype, nameSuffix = ' (C
       name: r.name,
       moveIds: r.moveIds.map((id) => idMap.get(id) ?? id),
     })),
+  };
+}
+
+// ----------------------------------------------------------------------------- v2 (Phase 3)
+
+export function createRootMotionSegment(partial: Partial<RootMotionSegment> = {}): RootMotionSegment {
+  return {
+    id: createId('rm'),
+    startFrame: 0,
+    endFrame: 11,
+    forwardMeters: 0.5,
+    lateralMeters: 0,
+    yawDeg: 0,
+    easing: 'ease_out',
+    ...partial,
+  };
+}
+
+export function createFeedbackCue(partial: Partial<FeedbackCue> = {}): FeedbackCue {
+  return {
+    id: createId('cue'),
+    frame: 0,
+    type: 'sfx_swing',
+    intensity: 0.6,
+    ...partial,
+  };
+}
+
+/** A readable mid-speed attack: telegraph 0, parry window right before/at active, 60 frames total. */
+export function createEnemyPattern(partial: Partial<EnemyAttackPattern> = {}): EnemyAttackPattern {
+  return {
+    id: createId('pat'),
+    name: 'New Attack',
+    totalFrames: 60,
+    telegraphStart: 0,
+    parryStart: 20,
+    parryEnd: 27,
+    activeStart: 24,
+    activeEnd: 29,
+    recoveryEnd: 59,
+    unguardable: false,
+    damage: 50,
+    poiseDamage: 20,
+    motionType: 'horizontal_slash',
+    ...partial,
+  };
+}
+
+/**
+ * Fallback pattern for enemies without `patterns` (v1 data): one generic swing whose length
+ * matches the enemy's attack cadence and whose damage matches `attackDamage`.
+ */
+export function deriveFallbackPattern(enemy: Pick<EnemyProfile, 'id' | 'attackCadenceSec' | 'attackDamage'>): EnemyAttackPattern {
+  const total = Math.max(30, Math.round(enemy.attackCadenceSec * 60));
+  const activeStart = Math.round(total * 0.4);
+  const activeEnd = Math.min(total - 2, activeStart + 6);
+  return {
+    id: `${enemy.id}_pat_fallback`,
+    name: 'Basic Attack',
+    totalFrames: total,
+    telegraphStart: 0,
+    parryStart: Math.max(0, activeStart - 5),
+    parryEnd: activeStart + 2,
+    activeStart,
+    activeEnd,
+    recoveryEnd: total - 1,
+    unguardable: false,
+    damage: enemy.attackDamage,
+    poiseDamage: Math.round(enemy.attackDamage * 0.4),
+    motionType: 'horizontal_slash',
   };
 }

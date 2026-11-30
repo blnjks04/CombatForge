@@ -1,7 +1,7 @@
 /**
  * CombatForge 3D — core combat data contract.
  *
- * FROZEN in Phase 0. Feature workers must NOT edit this file; request changes
+ * FROZEN in Phase 0, extended (v2, optional fields only) in Phase 3-0. Feature workers must NOT edit this file; request changes
  * from the orchestrator instead. See docs/ARCHITECTURE.md for semantics.
  *
  * Conventions
@@ -61,6 +61,47 @@ export interface HitboxVolume {
   scale: Vec3;
   damageMultiplier: number;
   poiseMultiplier: number;
+  /**
+   * v2. Bone / socket the hitbox is attached to. Undefined or 'root' = character root space
+   * (follows root motion). Any other name = that bone of the loaded GLB rig (position/rotation
+   * are then relative to the bone). Falls back to root when the bone does not exist.
+   */
+  attachBone?: string;
+}
+
+/** v2. Easing applied to a root motion segment's progress. */
+export type RootMotionEasing = 'linear' | 'ease_in' | 'ease_out' | 'ease_in_out';
+
+/**
+ * v2. Authored root motion over frames [startFrame, endFrame] (inclusive).
+ * Displacement is in character space at the segment's heading: +forward = facing direction,
+ * +lateral = character's right. `yawDeg` > 0 turns RIGHT (clockwise seen from above, UE
+ * convention; in three.js that is rotation.y = -yaw). Segments may overlap and accumulate.
+ */
+export interface RootMotionSegment {
+  id: string;
+  startFrame: number;
+  endFrame: number;
+  forwardMeters: number;
+  lateralMeters: number;
+  yawDeg: number;
+  easing: RootMotionEasing;
+}
+
+/** v2. Hit-feel cue kinds placed on the timeline. */
+export type FeedbackCueType = 'camera_shake' | 'sfx_swing' | 'sfx_impact' | 'vfx_spark';
+
+/** v2. A single feedback event at `frame` (0-based). */
+export interface FeedbackCue {
+  id: string;
+  frame: number;
+  type: FeedbackCueType;
+  /** 0..1 (values above 1 are allowed for exaggerated feedback). */
+  intensity: number;
+  /** Optional duration (camera shake / vfx). */
+  durationFrames?: number;
+  /** Optional playback-rate multiplier for SFX (1 = neutral). */
+  pitch?: number;
 }
 
 /** Player input that triggers a combo transition. */
@@ -108,6 +149,12 @@ export interface MoveData {
   gameplayTag?: string;
   /** Node position in the Combo Graph editor (graph-space px). */
   graphPosition?: { x: number; y: number };
+  /** v2. Authored root motion (forward / lateral / yaw curves). */
+  rootMotion?: RootMotionSegment[];
+  /** v2. Camera shake / SFX / VFX cues. */
+  feedbackCues?: FeedbackCue[];
+  /** v2. UE5 AnimMontage object path, e.g. "/Game/Combat/Montages/AM_GS_Light1". */
+  ueMontagePath?: string;
 }
 
 /** A named, ordered chain of move ids inside one weapon (e.g. "Light 1-2-3"). */
@@ -136,6 +183,31 @@ export interface WeaponArchetype {
 
 export type EnemyTier = 'mob' | 'elite' | 'boss';
 
+/**
+ * v2. One enemy attack, frame-based at 60fps, all frames 0-based inclusive and ordered:
+ * 0 <= telegraphStart <= activeStart <= activeEnd <= recoveryEnd <= totalFrames - 1.
+ * The player can parry during [parryStart, parryEnd] (normally overlapping / just before the
+ * active frames). `unguardable` attacks cannot be parried or blocked, only evaded.
+ * `phaseThresholdHpPct` (0..100): the pattern is only used while enemy HP% <= this value
+ * (boss phase 2). Undefined = available in every phase.
+ */
+export interface EnemyAttackPattern {
+  id: string;
+  name: string;
+  totalFrames: number;
+  telegraphStart: number;
+  parryStart: number;
+  parryEnd: number;
+  activeStart: number;
+  activeEnd: number;
+  recoveryEnd: number;
+  unguardable: boolean;
+  damage: number;
+  poiseDamage: number;
+  motionType: MotionType;
+  phaseThresholdHpPct?: number;
+}
+
 export interface EnemyProfile {
   id: string;
   name: string;
@@ -151,6 +223,8 @@ export interface EnemyProfile {
   description?: string;
   /** Optional accent hex color. */
   color?: string;
+  /** v2. Frame-based attack patterns used by Duel Arena (fallback: derived from cadence/damage). */
+  patterns?: EnemyAttackPattern[];
 }
 
 export interface PlayerStats {
@@ -174,4 +248,10 @@ export interface CombatProject {
   activeEnemyId: string | null;
 }
 
-export const PROJECT_SCHEMA_VERSION = 1;
+/**
+ * Schema history:
+ * - 1: initial release.
+ * - 2: optional hitbox.attachBone, move.rootMotion / feedbackCues / ueMontagePath, enemy.patterns.
+ *   v1 files are migrated by lib/projectIO (migrateProjectV1toV2).
+ */
+export const PROJECT_SCHEMA_VERSION = 2;

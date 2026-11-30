@@ -14,7 +14,7 @@ export type ExportTarget = 'ue5' | 'unity' | 'godot';
 
 export interface ExportFile {
   filename: string;
-  language: 'csv' | 'json' | 'cpp' | 'csharp' | 'gdscript' | 'tres' | 'ini' | 'text';
+  language: 'csv' | 'json' | 'cpp' | 'csharp' | 'gdscript' | 'python' | 'tres' | 'ini' | 'text';
   mime: string;
   content: string;
   description: string;

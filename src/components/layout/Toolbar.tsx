@@ -40,7 +40,7 @@ export function Toolbar() {
   }, []);
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-forge-700 bg-forge-900 px-3 xl:gap-3" data-testid="toolbar">
+    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-forge-700 bg-forge-900 px-3 2xl:gap-3" data-testid="toolbar">
       <div className="flex shrink-0 items-center gap-2 pr-1">
         <div className="flex h-7 w-7 items-center justify-center rounded bg-ember-600/20 text-ember-400">
           <Swords className="h-4 w-4" />
@@ -49,12 +49,12 @@ export function Toolbar() {
           <div className="text-[13px] font-bold tracking-wide text-slate-100">
             CombatForge <span className="text-ember-400">3D</span>
           </div>
-          <div className="hidden text-[10px] text-forge-300 xl:block">Frame · Hitbox · Balance Studio</div>
+          <div className="hidden text-[10px] text-forge-300 2xl:block">Frame · Hitbox · Balance Studio</div>
         </div>
       </div>
 
       <input
-        className="input w-36 xl:w-44"
+        className="input w-32 shrink-0 2xl:w-44"
         value={projectName}
         onChange={(e) => renameProject(e.target.value)}
         aria-label="Project name"
@@ -63,11 +63,11 @@ export function Toolbar() {
       />
 
       <div className="flex items-center gap-1">
-        <button className="btn" onClick={saveProjectToFile} title="프로젝트 JSON 저장 (Ctrl+S)" data-testid="btn-save">
-          <Save className="h-3.5 w-3.5" /> 저장
+        <button className="btn" onClick={saveProjectToFile} title="프로젝트 JSON 저장 (Ctrl+S)" aria-label="저장" data-testid="btn-save">
+          <Save className="h-3.5 w-3.5" /> <span className="hidden 2xl:inline">저장</span>
         </button>
-        <button className="btn" onClick={() => void openProjectFile()} title="프로젝트 JSON 불러오기 (Ctrl+O)" data-testid="btn-load">
-          <FolderOpen className="h-3.5 w-3.5" /> 불러오기
+        <button className="btn" onClick={() => void openProjectFile()} title="프로젝트 JSON 불러오기 (Ctrl+O)" aria-label="불러오기" data-testid="btn-load">
+          <FolderOpen className="h-3.5 w-3.5" /> <span className="hidden 2xl:inline">불러오기</span>
         </button>
       </div>
 
@@ -95,7 +95,7 @@ export function Toolbar() {
       </div>
 
       <select
-        className="input w-40 xl:w-52"
+        className="input w-40 shrink-0 2xl:w-52"
         value={presetId}
         data-testid="preset-select"
         aria-label="Load preset"
@@ -125,7 +125,7 @@ export function Toolbar() {
             aria-selected={activeTab === t.id}
             data-testid={`tab-${t.id}`}
             onClick={() => setActiveTab(t.id)}
-            className={`h-7 rounded px-2.5 text-xs font-semibold whitespace-nowrap transition-colors xl:px-3 ${
+            className={`h-7 rounded px-2.5 text-xs font-semibold whitespace-nowrap transition-colors 2xl:px-3 ${
               activeTab === t.id ? 'bg-ember-600 text-white shadow' : 'text-slate-300 hover:bg-forge-800 hover:text-slate-100'
             }`}
           >
@@ -134,7 +134,7 @@ export function Toolbar() {
         ))}
       </nav>
 
-      <div className="w-24 shrink-0 truncate text-right text-[10px] text-forge-300 xl:w-28" data-testid="autosave-status" title="프로젝트는 브라우저(localStorage)에 자동 저장됩니다">
+      <div className="w-24 shrink-0 truncate text-right text-[10px] text-forge-300 2xl:w-28" data-testid="autosave-status" title="프로젝트는 브라우저(localStorage)에 자동 저장됩니다">
         {formatAgo(lastSavedAt, now)}
       </div>
 

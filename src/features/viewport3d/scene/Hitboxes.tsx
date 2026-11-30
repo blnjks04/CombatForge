@@ -1,10 +1,12 @@
-import { memo, useEffect, useMemo } from 'react';
+import { type ReactNode, memo, useEffect, useMemo } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import { BoxGeometry, EdgesGeometry } from 'three';
 import type { HitboxVolume } from '../../../types/combat';
-import { isFrameInRange } from '../../../lib/combatMath';
+import { getAttachBone, isFrameInRange } from '../../../lib/combatMath';
+import { ROOT_BONE } from '../../../lib/constants';
 import { useActiveMove, useCombatStore } from '../../../store/useCombatStore';
-import { useViewportUi } from '../viewStore';
+import { isGizmoClickGuarded, useViewportUi } from '../viewStore';
+import { AttachFrame } from './AttachFrame';
 
 export const HITBOX_COLORS = {
   activeSolid: '#ef4444',
@@ -64,6 +66,8 @@ const HitboxMesh = memo(function HitboxMesh({ hb, active, selected }: HitboxMesh
 
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
+    // The click that ends a gizmo drag must not select another hitbox behind the handle.
+    if (isGizmoClickGuarded()) return;
     useCombatStore.getState().selectHitbox(hb.id);
   };
 
@@ -97,8 +101,10 @@ const HitboxMesh = memo(function HitboxMesh({ hb, active, selected }: HitboxMesh
 });
 
 /**
- * Hitbox volumes of the active move in fixed character-root space (they do not follow
- * procedural root motion). Active ones are solid + bright wire, inactive ones faint ghosts.
+ * Hitbox volumes of the active move. Root hitboxes live in fixed character-root space (they do
+ * not follow procedural root motion); hitboxes with an `attachBone` follow that GLB bone /
+ * mannequin socket (falling back to root space when it does not exist). Active ones are solid +
+ * bright wire, inactive ones faint ghosts.
  */
 export function Hitboxes() {
   const move = useActiveMove();
@@ -115,14 +121,25 @@ export function Hitboxes() {
   );
 
   if (!move || !showHitboxes) return null;
+  const rootItems: ReactNode[] = [];
+  const byBone = new Map<string, ReactNode[]>();
+  for (const hb of move.hitboxes) {
+    const active = isFrameInRange(frame, hb);
+    const selected = hb.id === selectedId;
+    if (!active && !showGhosts && !selected) continue;
+    const el = <HitboxMesh key={hb.id} hb={hb} active={active} selected={selected} />;
+    const bone = getAttachBone(hb);
+    if (bone === ROOT_BONE) rootItems.push(el);
+    else byBone.set(bone, [...(byBone.get(bone) ?? []), el]);
+  }
   return (
     <group name="hitboxes">
-      {move.hitboxes.map((hb) => {
-        const active = isFrameInRange(frame, hb);
-        const selected = hb.id === selectedId;
-        if (!active && !showGhosts && !selected) return null;
-        return <HitboxMesh key={hb.id} hb={hb} active={active} selected={selected} />;
-      })}
+      {rootItems}
+      {[...byBone].map(([bone, items]) => (
+        <AttachFrame key={bone} bone={bone} name={`hitboxes-${bone}`}>
+          {items}
+        </AttachFrame>
+      ))}
     </group>
   );
 }

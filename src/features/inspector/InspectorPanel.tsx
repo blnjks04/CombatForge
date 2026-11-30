@@ -3,6 +3,7 @@ import { MOTION_TYPE_LABELS } from '../../lib/constants';
 import { useActiveEnemy, useActiveMove, useActiveWeapon, useCombatStore } from '../../store/useCombatStore';
 import { ComboLinksSection } from './ComboLinksSection';
 import { HitboxSection } from './HitboxSection';
+import { FeedbackCueSection, RootMotionSection } from './FeelSections';
 import { CoreStatsSection, MoveInfoSection } from './MoveSections';
 import { SummaryBadges } from './SummaryBadges';
 import { WindowsSection } from './WindowsSection';
@@ -56,6 +57,8 @@ export function InspectorPanel() {
           <CoreStatsSection move={move} />
           <WindowsSection move={move} />
           <HitboxSection move={move} enemy={enemy} player={player} />
+          <RootMotionSection move={move} />
+          <FeedbackCueSection move={move} />
           <ComboLinksSection move={move} weapon={weapon} />
         </div>
       </div>

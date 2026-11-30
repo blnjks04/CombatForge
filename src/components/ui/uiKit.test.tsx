@@ -110,7 +110,9 @@ describe('Shortcut help', () => {
     const dialog = screen.getByTestId('shortcut-help');
     expect(dialog).toHaveAttribute('role', 'dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    for (const g of ['Global', 'Timeline', 'Combo Graph', 'Viewport']) expect(dialog).toHaveTextContent(g);
+    for (const g of ['Global', 'Timeline', 'Combo Graph', 'Viewport', 'Duel Arena']) expect(dialog).toHaveTextContent(g);
+    // Phase 3-2 additions: gizmo keys, GLB drop, feel tracks, duel controls
+    for (const t of ['기즈모: 이동', '.glb / .gltf', 'Feedback Cues', '약공격', '패리']) expect(dialog).toHaveTextContent(t);
 
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));

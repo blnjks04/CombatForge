@@ -11,7 +11,7 @@ import {
   ShaderMaterial,
   SphereGeometry,
 } from 'three';
-import type { MoveData } from '../../../types/combat';
+import type { MoveData, WeaponArchetype } from '../../../types/combat';
 import { hasWindowAtFrame } from '../../../lib/combatMath';
 import { WINDOW_TYPE_META } from '../../../lib/constants';
 import { selectActiveMove, useCombatStore } from '../../../store/useCombatStore';
@@ -104,21 +104,58 @@ function Leg({ side, refs, material }: { side: 'R' | 'L'; refs: JointRefs; mater
   );
 }
 
+/** What the mannequin should display on a given animation frame. */
+export interface MannequinSource {
+  move: MoveData | null | undefined;
+  frame: number;
+}
+
+export interface MannequinProps {
+  /**
+   * Pose source, read every animation frame (no React re-render). Default: the active move and
+   * the store's currentFrame. Duel Arena passes its own source per fighter.
+   */
+  source?: () => MannequinSource;
+  /** Weapon override. undefined = weapon owning the active move; null = unarmed. */
+  weapon?: Pick<WeaponArchetype, 'category' | 'bladeLength' | 'color' | 'dualWield'> | null;
+  /** Base body color (default neutral gray). */
+  color?: string;
+  /** Visor glow color (default sky blue). */
+  visorColor?: string;
+  /** Object3D name of the root group (default "mannequin"). */
+  name?: string;
+}
+
+const storeSource = (): MannequinSource => {
+  const s = useCombatStore.getState();
+  return { move: selectActiveMove(s), frame: s.currentFrame };
+};
+
 /**
- * Procedural articulated mannequin. Pose = computePose(move, currentFrame), read transiently
- * inside useFrame so playback does not re-render React.
+ * Procedural articulated mannequin. Pose = computePose(move, frame) from `source`, read
+ * transiently inside useFrame so playback does not re-render React. Reusable (props) since
+ * Phase 3-0; the default props reproduce the Studio viewport behaviour exactly.
  */
-export function Mannequin() {
-  const weapon = useMoveWeapon();
+export function Mannequin({ source = storeSource, weapon: weaponProp, color, visorColor, name = 'mannequin' }: MannequinProps = {}) {
+  const storeWeapon = useMoveWeapon();
+  const weapon = weaponProp === undefined ? storeWeapon : weaponProp;
   const refs = useRef<JointRefs>({}).current;
   const auraRef = useRef<Group>(null);
   const last = useRef<{ move: MoveData | undefined | null; frame: number }>({ move: null, frame: -1 });
+  const baseColor = useMemo(() => (color ? new Color(color) : BASE_COLOR.clone()), [color]);
 
   const body = useMemo(() => new MeshStandardMaterial({ color: BASE_COLOR.clone(), roughness: 0.62, metalness: 0.06 }), []);
   const visor = useMemo(
     () => new MeshStandardMaterial({ color: '#10151d', emissive: new Color('#38bdf8'), emissiveIntensity: 0.6, roughness: 0.3 }),
     [],
   );
+  useEffect(() => {
+    body.color.copy(baseColor);
+    last.current.frame = -1; // force a refresh on the next frame
+  }, [body, baseColor]);
+  useEffect(() => {
+    visor.emissive.set(visorColor ?? '#38bdf8');
+  }, [visor, visorColor]);
   const aura = useMemo(createAuraMaterial, []);
   useEffect(
     () => () => {
@@ -130,9 +167,7 @@ export function Mannequin() {
   );
 
   useFrame((state) => {
-    const s = useCombatStore.getState();
-    const move = selectActiveMove(s);
-    const frame = s.currentFrame;
+    const { move, frame } = source();
     const hyper = !!move && hasWindowAtFrame(move, 'hyper_armor', frame);
     if (auraRef.current) {
       auraRef.current.visible = hyper;
@@ -156,18 +191,18 @@ export function Mannequin() {
 
     const iframe = !!move && hasWindowAtFrame(move, 'iframe', frame);
     if (iframe) {
-      body.color.copy(BASE_COLOR).lerp(IFRAME_COLOR, 0.45);
+      body.color.copy(baseColor).lerp(IFRAME_COLOR, 0.45);
       body.emissive.set('#9bd7ff');
       body.emissiveIntensity = 0.28;
     } else {
-      body.color.copy(BASE_COLOR);
+      body.color.copy(baseColor);
       body.emissive.set('#000000');
       body.emissiveIntensity = 0;
     }
   });
 
   return (
-    <group ref={(g) => void (refs.root = g)} name="mannequin">
+    <group ref={(g) => void (refs.root = g)} name={name}>
       <group position={[0, ROLL_PIVOT_HEIGHT, 0]}>
         <group ref={(g) => void (refs.roll = g)}>
           <group position={[0, -ROLL_PIVOT_HEIGHT, 0]}>

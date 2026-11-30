@@ -3,8 +3,11 @@ import type {
   ComboLink,
   ComboRoute,
   CombatProject,
+  EnemyAttackPattern,
   EnemyProfile,
   EnemyTier,
+  FeedbackCue,
+  FeedbackCueType,
   FrameWindow,
   FrameWindowType,
   HitboxShape,
@@ -12,6 +15,8 @@ import type {
   MotionType,
   MoveData,
   PlayerStats,
+  RootMotionEasing,
+  RootMotionSegment,
   Vec3,
   WeaponArchetype,
   WeaponCategory,
@@ -21,8 +26,11 @@ import {
   COMBO_INPUTS,
   DEFAULT_FPS,
   ENEMY_TIERS,
+  FEEDBACK_CUE_TYPES,
   HITBOX_SHAPES,
   MOTION_TYPES,
+  ROOT_BONE,
+  ROOT_MOTION_EASINGS,
   WEAPON_CATEGORIES,
   WINDOW_TYPES,
 } from './constants';
@@ -31,7 +39,15 @@ import { createId } from './id';
 
 /** Project (de)serialization with tolerant normalization of user-supplied JSON. */
 
-export type ParseResult = { ok: true; project: CombatProject; warnings: string[] } | { ok: false; error: string };
+export type ParseResult =
+  | {
+      ok: true;
+      project: CombatProject;
+      warnings: string[];
+      /** Schema version of the source data when it was migrated (e.g. 1), else undefined. */
+      migratedFrom?: number;
+    }
+  | { ok: false; error: string };
 
 export function serializeProject(project: CombatProject): string {
   return JSON.stringify(project, null, 2);
@@ -71,7 +87,58 @@ function normHitbox(v: unknown): HitboxVolume | null {
     scale: vec3(v.scale, [0.3, 0.3, 0.3]),
     damageMultiplier: num(v.damageMultiplier, 1),
     poiseMultiplier: num(v.poiseMultiplier, 1),
+    ...(typeof v.attachBone === 'string' ? { attachBone: v.attachBone } : {}),
   };
+}
+
+function normRootMotion(v: unknown): RootMotionSegment | null {
+  if (!isObj(v)) return null;
+  const startFrame = Math.max(0, Math.round(num(v.startFrame, 0)));
+  return {
+    id: str(v.id, createId('rm')),
+    startFrame,
+    endFrame: Math.max(startFrame, Math.round(num(v.endFrame, startFrame))),
+    forwardMeters: num(v.forwardMeters, 0),
+    lateralMeters: num(v.lateralMeters, 0),
+    yawDeg: num(v.yawDeg, 0),
+    easing: oneOf<RootMotionEasing>(v.easing, ROOT_MOTION_EASINGS, 'linear'),
+  };
+}
+
+function normCue(v: unknown): FeedbackCue | null {
+  if (!isObj(v)) return null;
+  const cue: FeedbackCue = {
+    id: str(v.id, createId('cue')),
+    frame: Math.max(0, Math.round(num(v.frame, 0))),
+    type: oneOf<FeedbackCueType>(v.type, FEEDBACK_CUE_TYPES, 'sfx_swing'),
+    intensity: Math.max(0, num(v.intensity, 0.6)),
+  };
+  if (typeof v.durationFrames === 'number' && Number.isFinite(v.durationFrames)) cue.durationFrames = Math.max(0, Math.round(v.durationFrames));
+  if (typeof v.pitch === 'number' && Number.isFinite(v.pitch) && v.pitch > 0) cue.pitch = v.pitch;
+  return cue;
+}
+
+function normPattern(v: unknown): EnemyAttackPattern | null {
+  if (!isObj(v)) return null;
+  const totalFrames = Math.max(1, Math.round(num(v.totalFrames, 60)));
+  const f = (x: unknown, d: number) => Math.round(num(x, d));
+  const p: EnemyAttackPattern = {
+    id: str(v.id, createId('pat')),
+    name: str(v.name, 'Attack'),
+    totalFrames,
+    telegraphStart: f(v.telegraphStart, 0),
+    parryStart: f(v.parryStart, 0),
+    parryEnd: f(v.parryEnd, 0),
+    activeStart: f(v.activeStart, 0),
+    activeEnd: f(v.activeEnd, 0),
+    recoveryEnd: f(v.recoveryEnd, totalFrames - 1),
+    unguardable: typeof v.unguardable === 'boolean' ? v.unguardable : false,
+    damage: num(v.damage, 0),
+    poiseDamage: num(v.poiseDamage, 0),
+    motionType: oneOf<MotionType>(v.motionType, MOTION_TYPES, 'horizontal_slash'),
+  };
+  if (typeof v.phaseThresholdHpPct === 'number' && Number.isFinite(v.phaseThresholdHpPct)) p.phaseThresholdHpPct = v.phaseThresholdHpPct;
+  return p;
 }
 
 function normLink(v: unknown): ComboLink | null {
@@ -105,6 +172,9 @@ function normMove(v: unknown): MoveData | null {
   if (typeof v.description === 'string') move.description = v.description;
   if (typeof v.gameplayTag === 'string') move.gameplayTag = v.gameplayTag;
   if (isObj(v.graphPosition)) move.graphPosition = { x: num(v.graphPosition.x, 0), y: num(v.graphPosition.y, 0) };
+  if (Array.isArray(v.rootMotion)) move.rootMotion = v.rootMotion.map(normRootMotion).filter((x): x is RootMotionSegment => !!x);
+  if (Array.isArray(v.feedbackCues)) move.feedbackCues = v.feedbackCues.map(normCue).filter((x): x is FeedbackCue => !!x);
+  if (typeof v.ueMontagePath === 'string') move.ueMontagePath = v.ueMontagePath;
   return move;
 }
 
@@ -147,6 +217,7 @@ function normEnemy(v: unknown): EnemyProfile | null {
   };
   if (typeof v.description === 'string') e.description = v.description;
   if (typeof v.color === 'string') e.color = v.color;
+  if (Array.isArray(v.patterns)) e.patterns = v.patterns.map(normPattern).filter((x): x is EnemyAttackPattern => !!x);
   return e;
 }
 
@@ -196,7 +267,8 @@ export function normalizeProject(raw: unknown): ParseResult {
   if (!isObj(raw)) return { ok: false, error: '프로젝트 JSON 최상위는 객체여야 합니다.' };
   if (!Array.isArray(raw.weapons)) return { ok: false, error: '"weapons" 배열이 없습니다.' };
   const warnings: string[] = [];
-  const version = num(raw.version, PROJECT_SCHEMA_VERSION);
+  // A file without a version predates schema versioning, i.e. v1.
+  const version = num(raw.version, 1);
   if (version > PROJECT_SCHEMA_VERSION) warnings.push(`더 높은 스키마 버전(${version})의 파일입니다. 일부 필드가 무시될 수 있습니다.`);
   const weapons = raw.weapons.map(normWeapon).filter((x): x is WeaponArchetype => !!x);
   const enemies = arr(raw.enemies).map(normEnemy).filter((x): x is EnemyProfile => !!x);
@@ -210,7 +282,32 @@ export function normalizeProject(raw: unknown): ParseResult {
     activeMoveId: typeof raw.activeMoveId === 'string' ? raw.activeMoveId : null,
     activeEnemyId: typeof raw.activeEnemyId === 'string' ? raw.activeEnemyId : null,
   };
+  if (version < 2) {
+    return { ok: true, project: sanitizeSelection(migrateProjectV1toV2(project)), warnings, migratedFrom: version };
+  }
   return { ok: true, project: sanitizeSelection(project), warnings };
+}
+
+/**
+ * v1 -> v2 migration. Keeps every existing field and injects safe v2 defaults:
+ * hitbox.attachBone = 'root', move.rootMotion = [], move.feedbackCues = [], enemy.patterns = [].
+ * Values already present are preserved (idempotent). `ueMontagePath` stays unset (exporters derive it).
+ */
+export function migrateProjectV1toV2(project: CombatProject): CombatProject {
+  return {
+    ...project,
+    version: PROJECT_SCHEMA_VERSION,
+    weapons: project.weapons.map((w) => ({
+      ...w,
+      moves: w.moves.map((m) => ({
+        ...m,
+        hitboxes: m.hitboxes.map((h) => ({ ...h, attachBone: h.attachBone ?? ROOT_BONE })),
+        rootMotion: m.rootMotion ?? [],
+        feedbackCues: m.feedbackCues ?? [],
+      })),
+    })),
+    enemies: project.enemies.map((e) => ({ ...e, patterns: e.patterns ?? [] })),
+  };
 }
 
 export function parseProjectJSON(text: string): ParseResult {

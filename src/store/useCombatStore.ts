@@ -5,12 +5,15 @@ import type {
   ComboLink,
   ComboRoute,
   CombatProject,
+  EnemyAttackPattern,
   EnemyProfile,
+  FeedbackCue,
   FrameWindow,
   FrameWindowType,
   HitboxVolume,
   MoveData,
   PlayerStats,
+  RootMotionSegment,
   WeaponArchetype,
 } from '../types/combat';
 import { HISTORY_LIMIT, STORAGE_KEY, type PlaybackSpeed, type TabId } from '../lib/constants';
@@ -19,8 +22,11 @@ import {
   cloneWeaponWithNewIds,
   createComboLink,
   createEnemy,
+  createEnemyPattern,
+  createFeedbackCue,
   createHitbox,
   createMove,
+  createRootMotionSegment,
   createRoute,
   createWeapon,
   createWindow,
@@ -66,6 +72,9 @@ type WeaponPatch = Partial<Omit<WeaponArchetype, 'id' | 'moves'>>;
 type EnemyPatch = Partial<Omit<EnemyProfile, 'id'>>;
 type LinkPatch = Partial<Omit<ComboLink, 'id'>>;
 type RoutePatch = Partial<Omit<ComboRoute, 'id'>>;
+type RootMotionPatch = Partial<Omit<RootMotionSegment, 'id'>>;
+type CuePatch = Partial<Omit<FeedbackCue, 'id'>>;
+type PatternPatch = Partial<Omit<EnemyAttackPattern, 'id'>>;
 
 export interface CombatState {
   // ---- data
@@ -82,6 +91,9 @@ export interface CombatState {
   selectedWindowId: string | null;
   selectedHitboxId: string | null;
   activeRouteId: string | null;
+  /** v2: selected root motion segment / feedback cue of the active move (timeline + inspector). */
+  selectedRootMotionId: string | null;
+  selectedCueId: string | null;
   lastSavedAt: number | null;
 
   // ---- internal (do not use from UI)
@@ -96,6 +108,8 @@ export interface CombatState {
   selectWindow: (windowId: string | null) => void;
   selectHitbox: (hitboxId: string | null) => void;
   setActiveRoute: (routeId: string | null) => void;
+  selectRootMotion: (segmentId: string | null) => void;
+  selectCue: (cueId: string | null) => void;
 
   // ---- playback (no history)
   setCurrentFrame: (frame: number) => void;
@@ -167,6 +181,23 @@ export interface CombatState {
   updateEnemy: (enemyId: string, patch: EnemyPatch, opts?: MutateOptions) => void;
   removeEnemy: (enemyId: string) => boolean;
   updatePlayer: (patch: Partial<PlayerStats>, opts?: MutateOptions) => void;
+
+  // ---- v2: root motion, feedback cues, bone attach, montage path, enemy patterns
+  addRootMotionSegment: (moveId: string, partial?: Partial<RootMotionSegment>) => string | null;
+  updateRootMotionSegment: (moveId: string, segmentId: string, patch: RootMotionPatch, opts?: MutateOptions) => void;
+  removeRootMotionSegment: (moveId: string, segmentId: string) => void;
+  addFeedbackCue: (moveId: string, partial?: Partial<FeedbackCue>) => string | null;
+  updateFeedbackCue: (moveId: string, cueId: string, patch: CuePatch, opts?: MutateOptions) => void;
+  removeFeedbackCue: (moveId: string, cueId: string) => void;
+  /** null or 'root' detaches (stored as 'root'); any other name attaches to that GLB bone/socket. */
+  setHitboxAttachBone: (moveId: string, hitboxId: string, bone: string | null) => void;
+  /** Empty string / null clears the override (exporters derive a default path). */
+  setMoveMontagePath: (moveId: string, path: string | null, opts?: MutateOptions) => void;
+  addEnemyPattern: (enemyId: string, partial?: Partial<EnemyAttackPattern>) => string | null;
+  duplicateEnemyPattern: (enemyId: string, patternId: string) => string | null;
+  updateEnemyPattern: (enemyId: string, patternId: string, patch: PatternPatch, opts?: MutateOptions) => void;
+  removeEnemyPattern: (enemyId: string, patternId: string) => void;
+  reorderEnemyPattern: (enemyId: string, fromIndex: number, toIndex: number) => void;
 }
 
 // ----------------------------------------------------------------------------- helpers
@@ -194,6 +225,8 @@ function deriveUi(state: CombatState, project: CombatProject): Partial<CombatSta
   if (state.currentFrame > maxFrame) out.currentFrame = maxFrame;
   if (state.selectedWindowId && !move?.windows.some((w) => w.id === state.selectedWindowId)) out.selectedWindowId = null;
   if (state.selectedHitboxId && !move?.hitboxes.some((h) => h.id === state.selectedHitboxId)) out.selectedHitboxId = null;
+  if (state.selectedRootMotionId && !move?.rootMotion?.some((r) => r.id === state.selectedRootMotionId)) out.selectedRootMotionId = null;
+  if (state.selectedCueId && !move?.feedbackCues?.some((c) => c.id === state.selectedCueId)) out.selectedCueId = null;
   if (state.activeRouteId && !weapon?.comboRoutes.some((r) => r.id === state.activeRouteId)) {
     out.activeRouteId = weapon?.comboRoutes[0]?.id ?? null;
   } else if (!state.activeRouteId && weapon?.comboRoutes.length) {
@@ -266,6 +299,8 @@ function initialData(project: CombatProject) {
     selectedWindowId: null,
     selectedHitboxId: null,
     activeRouteId: weapon?.comboRoutes[0]?.id ?? null,
+    selectedRootMotionId: null,
+    selectedCueId: null,
     lastSavedAt: null,
     _batch: null,
     _lastCoalesce: null,
@@ -317,7 +352,14 @@ export const useCombatStore = create<CombatState>()((set, get) => {
       const weapon = findWeapon(s.project, weaponId);
       if (!weapon) return;
       if (s.project.activeWeaponId === weaponId) return;
-      set({ currentFrame: 0, selectedWindowId: null, selectedHitboxId: null, activeRouteId: weapon.comboRoutes[0]?.id ?? null });
+      set({
+        currentFrame: 0,
+        selectedWindowId: null,
+        selectedHitboxId: null,
+        selectedRootMotionId: null,
+        selectedCueId: null,
+        activeRouteId: weapon.comboRoutes[0]?.id ?? null,
+      });
       setSelection({ activeWeaponId: weaponId, activeMoveId: weapon.moves[0]?.id ?? null });
     },
 
@@ -331,6 +373,8 @@ export const useCombatStore = create<CombatState>()((set, get) => {
         currentFrame: 0,
         selectedWindowId: null,
         selectedHitboxId: null,
+        selectedRootMotionId: null,
+        selectedCueId: null,
         ...(weaponChanged ? { activeRouteId: found.weapon.comboRoutes[0]?.id ?? null } : {}),
       });
       setSelection({ activeWeaponId: found.weapon.id, activeMoveId: moveId });
@@ -344,6 +388,8 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     selectWindow: (windowId) => set({ selectedWindowId: windowId }),
     selectHitbox: (hitboxId) => set({ selectedHitboxId: hitboxId }),
     setActiveRoute: (routeId) => set({ activeRouteId: routeId }),
+    selectRootMotion: (segmentId) => set({ selectedRootMotionId: segmentId }),
+    selectCue: (cueId) => set({ selectedCueId: cueId }),
 
     // ------------------------------------------------------------ playback
     setCurrentFrame: (frame) => {
@@ -452,6 +498,8 @@ export const useCombatStore = create<CombatState>()((set, get) => {
         isPlaying: false,
         selectedHitboxId: null,
         selectedWindowId: null,
+        selectedRootMotionId: null,
+        selectedCueId: null,
         activeRouteId: weapon?.comboRoutes[0]?.id ?? null,
         past: pushPast(s.past, { project: s.project, label, at: Date.now() }),
         future: [],
@@ -493,6 +541,9 @@ export const useCombatStore = create<CombatState>()((set, get) => {
       const res = get().importProjectJSON(file.text);
       if (res.ok) {
         notify('success', '프로젝트 불러오기 완료', file.name);
+        if (res.migratedFrom !== undefined) {
+          notify('info', `스키마 v${res.migratedFrom} → v${res.project.version} 자동 마이그레이션`, '기존 데이터는 유지하고 신규 필드에 기본값을 채웠습니다.');
+        }
         for (const w of res.warnings) notify('warning', '불러오기 경고', w);
         return true;
       }
@@ -757,6 +808,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
       const src = findEnemy(get().project, enemyId);
       if (!src) return null;
       const copy: EnemyProfile = { ...structuredClone(src), id: createId('enm'), name: `${src.name} (Copy)` };
+      if (copy.patterns) copy.patterns = copy.patterns.map((p) => ({ ...p, id: createId('pat') }));
       commit('Duplicate enemy', (d) => {
         const idx = d.enemies.findIndex((e) => e.id === enemyId);
         d.enemies.splice(idx + 1, 0, copy);
@@ -785,8 +837,132 @@ export const useCombatStore = create<CombatState>()((set, get) => {
       commit('Edit player stats', (d) => {
         Object.assign(d.player, patch);
       }, opts),
+
+    // ------------------------------------------------------------ v2: root motion
+    addRootMotionSegment: (moveId, partial) => {
+      const found = findMove(get().project, moveId);
+      if (!found) return null;
+      const last = Math.max(0, found.move.totalFrames - 1);
+      const startFrame = Math.min(partial?.startFrame ?? get().currentFrame, last);
+      const seg = createRootMotionSegment({ startFrame, endFrame: Math.min(last, startFrame + 11), ...partial });
+      commit('Add root motion', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        (m.rootMotion ??= []).push(seg);
+      });
+      set({ selectedRootMotionId: seg.id });
+      return seg.id;
+    },
+
+    updateRootMotionSegment: (moveId, segmentId, patch, opts) =>
+      commit('Edit root motion', (d) => {
+        const r = draftMove(d, moveId)?.rootMotion?.find((x) => x.id === segmentId);
+        if (r) Object.assign(r, patch);
+      }, opts),
+
+    removeRootMotionSegment: (moveId, segmentId) =>
+      commit('Delete root motion', (d) => {
+        const m = draftMove(d, moveId);
+        if (m?.rootMotion) m.rootMotion = m.rootMotion.filter((r) => r.id !== segmentId);
+      }),
+
+    // ------------------------------------------------------------ v2: feedback cues
+    addFeedbackCue: (moveId, partial) => {
+      const found = findMove(get().project, moveId);
+      if (!found) return null;
+      const cue = createFeedbackCue({ frame: Math.min(get().currentFrame, Math.max(0, found.move.totalFrames - 1)), ...partial });
+      commit('Add feedback cue', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        (m.feedbackCues ??= []).push(cue);
+      });
+      set({ selectedCueId: cue.id });
+      return cue.id;
+    },
+
+    updateFeedbackCue: (moveId, cueId, patch, opts) =>
+      commit('Edit feedback cue', (d) => {
+        const c = draftMove(d, moveId)?.feedbackCues?.find((x) => x.id === cueId);
+        if (!c) return;
+        Object.assign(c, patch);
+        if ('durationFrames' in patch && patch.durationFrames === undefined) delete c.durationFrames;
+        if ('pitch' in patch && patch.pitch === undefined) delete c.pitch;
+      }, opts),
+
+    removeFeedbackCue: (moveId, cueId) =>
+      commit('Delete feedback cue', (d) => {
+        const m = draftMove(d, moveId);
+        if (m?.feedbackCues) m.feedbackCues = m.feedbackCues.filter((c) => c.id !== cueId);
+      }),
+
+    // ------------------------------------------------------------ v2: bone attach & montage path
+    setHitboxAttachBone: (moveId, hitboxId, bone) =>
+      commit('Attach hitbox to bone', (d) => {
+        const h = draftMove(d, moveId)?.hitboxes.find((x) => x.id === hitboxId);
+        if (!h) return;
+        const name = bone?.trim();
+        h.attachBone = name ? name : 'root';
+      }),
+
+    setMoveMontagePath: (moveId, path, opts) =>
+      commit('Edit montage path', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        const v = path?.trim();
+        if (v) m.ueMontagePath = v;
+        else delete m.ueMontagePath;
+      }, opts ?? { coalesceKey: `montage-path-${moveId}` }),
+
+    // ------------------------------------------------------------ v2: enemy patterns
+    addEnemyPattern: (enemyId, partial) => {
+      const enemy = findEnemy(get().project, enemyId);
+      if (!enemy) return null;
+      const pattern = createEnemyPattern({ name: `Attack ${(enemy.patterns?.length ?? 0) + 1}`, ...partial });
+      commit('Add enemy pattern', (d) => {
+        const e = d.enemies.find((x) => x.id === enemyId);
+        if (e) (e.patterns ??= []).push(pattern);
+      });
+      return pattern.id;
+    },
+
+    duplicateEnemyPattern: (enemyId, patternId) => {
+      const src = findEnemy(get().project, enemyId)?.patterns?.find((p) => p.id === patternId);
+      if (!src) return null;
+      const copy: EnemyAttackPattern = { ...structuredClone(src), id: createId('pat'), name: `${src.name} (Copy)` };
+      commit('Duplicate enemy pattern', (d) => {
+        const e = d.enemies.find((x) => x.id === enemyId);
+        if (!e?.patterns) return;
+        const idx = e.patterns.findIndex((p) => p.id === patternId);
+        e.patterns.splice(idx + 1, 0, copy);
+      });
+      return copy.id;
+    },
+
+    updateEnemyPattern: (enemyId, patternId, patch, opts) =>
+      commit('Edit enemy pattern', (d) => {
+        const p = d.enemies.find((x) => x.id === enemyId)?.patterns?.find((x) => x.id === patternId);
+        if (!p) return;
+        Object.assign(p, patch);
+        if ('phaseThresholdHpPct' in patch && patch.phaseThresholdHpPct === undefined) delete p.phaseThresholdHpPct;
+      }, opts),
+
+    removeEnemyPattern: (enemyId, patternId) =>
+      commit('Delete enemy pattern', (d) => {
+        const e = d.enemies.find((x) => x.id === enemyId);
+        if (e?.patterns) e.patterns = e.patterns.filter((p) => p.id !== patternId);
+      }),
+
+    reorderEnemyPattern: (enemyId, fromIndex, toIndex) =>
+      commit('Reorder enemy patterns', (d) => {
+        const list = d.enemies.find((x) => x.id === enemyId)?.patterns;
+        if (!list) return;
+        if (fromIndex < 0 || fromIndex >= list.length || toIndex < 0 || toIndex >= list.length || fromIndex === toIndex) return;
+        const [p] = list.splice(fromIndex, 1);
+        list.splice(toIndex, 0, p);
+      }),
   };
 });
+
 
 // ----------------------------------------------------------------------------- selectors
 

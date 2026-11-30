@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { selectActiveMove, useCombatStore } from '../../store/useCombatStore';
 import { lastFrameIndex } from './timelineMath';
 import { usePlaybackClock } from './usePlaybackClock';
+import { deleteFocusedSelection } from './selectionFocus';
 
 /** True when keyboard focus is in a text-entry control (hotkeys must not steal typing). */
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -33,7 +34,8 @@ const isLetter = (e: KeyboardEvent, letter: string) =>
  *
  * Global: Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, Ctrl+S save file, Ctrl+O open file.
  * Studio tab: Space play/pause, , / . step (Shift = 10), Home / End, Delete / Backspace
- * remove selected window (else hitbox), Escape deselect.
+ * remove the focused selection (most recently selected cue / root-motion segment, else window,
+ * else hitbox; see selectionFocus.ts), Escape deselect.
  */
 export function useTimelineHotkeys(): void {
   usePlaybackClock();
@@ -99,21 +101,16 @@ export function useTimelineHotkeys(): void {
         case 'Delete':
         case 'Backspace': {
           if (!move) return;
-          if (s.selectedWindowId && move.windows.some((w) => w.id === s.selectedWindowId)) {
-            e.preventDefault();
-            s.removeWindow(move.id, s.selectedWindowId);
-            s.selectWindow(null);
-          } else if (s.selectedHitboxId && move.hitboxes.some((h) => h.id === s.selectedHitboxId)) {
-            e.preventDefault();
-            s.removeHitbox(move.id, s.selectedHitboxId);
-            s.selectHitbox(null);
-          }
+          // the most recently selected cue / root-motion segment, else window, else hitbox (selectionFocus.ts)
+          if (deleteFocusedSelection()) e.preventDefault();
           return;
         }
         case 'Escape':
-          if (s.selectedWindowId || s.selectedHitboxId) {
+          if (s.selectedWindowId || s.selectedHitboxId || s.selectedRootMotionId || s.selectedCueId) {
             s.selectWindow(null);
             s.selectHitbox(null);
+            s.selectRootMotion(null);
+            s.selectCue(null);
           }
           return;
         default:
