@@ -1,0 +1,68 @@
+/* Combo Graph: React Flow dark theme tuned to the CombatForge palette. */
+.react-flow.cf-flow {
+  --xy-background-color: #0b0f16;
+  --xy-edge-stroke: #56637e;
+  --xy-connectionline-stroke: #fb923c;
+  --xy-minimap-background-color: #06080c;
+  --xy-minimap-mask-background-color: rgba(11, 15, 22, 0.72);
+  --xy-minimap-node-background-color: #36435c;
+  --xy-controls-button-background-color: #131a25;
+  --xy-controls-button-background-color-hover: #1b2331;
+  --xy-controls-button-color: #cbd5e1;
+  --xy-controls-button-color-hover: #fff;
+  --xy-controls-button-border-color: #263043;
+  --xy-controls-box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  --xy-selection-background-color: rgba(249, 115, 22, 0.08);
+  --xy-selection-border: 1px dotted rgba(249, 115, 22, 0.7);
+  --xy-attribution-background-color: rgba(11, 15, 22, 0.6);
+  background: #0b0f16;
+}
+
+.react-flow.cf-flow .react-flow__minimap {
+  border: 1px solid #263043;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.react-flow.cf-flow .react-flow__controls {
+  border: 1px solid #263043;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.react-flow.cf-flow .react-flow__attribution a {
+  color: #56637e;
+}
+
+.react-flow.cf-flow .react-flow__node-move {
+  border-radius: 6px;
+}
+
+.react-flow.cf-flow .cf-handle {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #0b0f16;
+  transition: transform 120ms ease;
+}
+.react-flow.cf-flow .cf-handle-source {
+  background: #fb923c;
+}
+.react-flow.cf-flow .cf-handle-target {
+  background: #8391ab;
+}
+.react-flow.cf-flow .cf-handle:hover,
+.react-flow.cf-flow .cf-handle.connectingto,
+.react-flow.cf-flow .cf-handle.valid {
+  transform: translate(var(--cf-hx, 0), -50%) scale(1.35);
+}
+.react-flow.cf-flow .cf-handle-source {
+  --cf-hx: 50%;
+}
+.react-flow.cf-flow .cf-handle-target {
+  --cf-hx: -50%;
+}
+
+/* animated route edges: brighter dash */
+.react-flow.cf-flow .react-flow__edge.animated .react-flow__edge-path {
+  stroke-dasharray: 8 5;
+}
