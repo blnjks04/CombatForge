@@ -21,7 +21,7 @@ export const DUMMY_BEHAVIORS: readonly DummyBehavior[] = ['idle', 'guard'];
 export type DuelEnemyCount = 1 | 2 | 3;
 
 /** Drawer sections (the Lab UI decides how to present them). */
-export const LAB_SECTIONS = ['conditions', 'dummy', 'duel', 'display', 'feel', 'ab', 'batch', 'checklist'] as const;
+export const LAB_SECTIONS = ['conditions', 'dummy', 'duel', 'display', 'feel', 'ab', 'batch', 'checklist', 'baseline'] as const;
 export type LabSection = (typeof LAB_SECTIONS)[number];
 
 export interface LabDummySettings {

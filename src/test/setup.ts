@@ -4,7 +4,8 @@ import { cleanup } from '@testing-library/react';
 
 afterEach(() => {
   cleanup();
-  window.localStorage.clear();
+  // Tests marked `// @vitest-environment node` (headless MCP / GLB code) have no window.
+  if (typeof window !== 'undefined') window.localStorage.clear();
 });
 
 // jsdom lacks ResizeObserver / matchMedia, which charts & layouts rely on.
@@ -16,7 +17,7 @@ class ResizeObserverStub {
 if (!('ResizeObserver' in globalThis)) {
   (globalThis as unknown as { ResizeObserver: typeof ResizeObserverStub }).ResizeObserver = ResizeObserverStub;
 }
-if (!window.matchMedia) {
+if (typeof window !== 'undefined' && !window.matchMedia) {
   window.matchMedia = (query: string) =>
     ({
       matches: false,

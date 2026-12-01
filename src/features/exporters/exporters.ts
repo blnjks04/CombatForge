@@ -7,30 +7,18 @@
  */
 import type { CombatProject } from '../../types/combat';
 import type { ExportFile, ExportOptions, ExportTarget } from './exportCommon';
-import { exportUE5 } from './exportUE5';
-import { exportUnity } from './exportUnity';
-import { exportGodot } from './exportGodot';
+import { generateExportWith } from './exportersCore';
+import { UE_PLUGIN_FILES } from './uePluginBundle';
 
 export type { ExportFile, ExportOptions, ExportTarget } from './exportCommon';
 export { exportUE5 } from './exportUE5';
+export { exportUE5Compiled } from './exportUE5Compiled';
+export { compileUEData, computeExportId, generateUEDataFile, UE_DATA_FILENAME, UE_DATA_FORMAT } from './ueData';
 export { exportUnity } from './exportUnity';
 export { exportGodot } from './exportGodot';
+export { EXPORT_TARGETS, generateExportWith } from './exportersCore';
 
-export const EXPORT_TARGETS: readonly { id: ExportTarget; label: string; short: string }[] = [
-  { id: 'ue5', label: 'Unreal Engine 5', short: 'UE5' },
-  { id: 'unity', label: 'Unity', short: 'Unity' },
-  { id: 'godot', label: 'Godot 4', short: 'Godot' },
-];
-
+/** Every file of an export, the UE plugin source included (synchronous; the web app uses `generateExportWith`). */
 export function generateExport(target: ExportTarget, project: CombatProject, opts?: ExportOptions): ExportFile[] {
-  switch (target) {
-    case 'ue5':
-      return exportUE5(project, opts);
-    case 'unity':
-      return exportUnity(project, opts);
-    case 'godot':
-      return exportGodot(project, opts);
-    default:
-      return [];
-  }
+  return generateExportWith(target, project, opts, UE_PLUGIN_FILES);
 }

@@ -1,7 +1,7 @@
 import { memo, type KeyboardEvent } from 'react';
 import { X } from 'lucide-react';
 import type { SimResult } from './simEngine';
-import type { RouteFeelReport, RouteStepKind } from './simFeel';
+import { hitstopCost, type RouteFeelReport, type RouteStepKind } from './simFeel';
 import { Kpi } from './SimPanels';
 import { fmtNum, fmtSec } from './chartTheme';
 
@@ -38,7 +38,7 @@ function FeelKpiRowView({
   countHitstop: boolean;
 }) {
   const empty = result.empty;
-  const cost = !empty && result.dps > 0 ? 1 - real.dps / result.dps : 0;
+  const cost = hitstopCost(result, real);
   const cycleDelta = real.cycleSec - result.cycleSec;
   const chain = route.longestChain;
   return (

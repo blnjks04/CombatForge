@@ -1,0 +1,8 @@
+{"type":"header","format":"combatforge.trace.v1","engine":"UE 5.7.4","tickRate":60,"exportId":"cf1-98c5eac2b415b832","scenario":"light1_block","startedAt":"2026-12-01T10:42:25.914Z"}
+{"type":"move_start","tick":0,"t":0,"actor":"player","exec":0,"moveId":"mv_fs_l1"}
+{"type":"cue","tick":7,"t":0.116667,"actor":"player","exec":0,"moveId":"mv_fs_l1","cueId":"mv_fs_l1_cue_swg1","cueType":"sfx_swing","trigger":"frame"}
+{"type":"contact","tick":10,"t":0.166667,"actor":"player","exec":0,"moveId":"mv_fs_l1","frame":10,"hitboxId":"mv_fs_l1_hb_blade","victim":"dummy","blocked":true}
+{"type":"hitstop_end","tick":15,"t":0.25,"actor":"player","exec":0,"side":"attacker","subject":"player","contactTick":10,"startTick":10,"heldTicks":4,"mode":"freeze"}
+{"type":"hitstop_end","tick":15,"t":0.25,"actor":"player","exec":0,"side":"victim","subject":"dummy","contactTick":10,"startTick":10,"heldTicks":4,"mode":"freeze"}
+{"type":"victim_actionable","tick":24,"t":0.4,"actor":"player","exec":0,"victim":"dummy","contactTick":10,"reaction":"blockstun"}
+{"type":"move_end","tick":37,"t":0.616667,"actor":"player","exec":0,"moveId":"mv_fs_l1","frame":33,"reason":"finished"}

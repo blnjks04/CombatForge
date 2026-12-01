@@ -43,6 +43,14 @@ export interface DuelBot {
   plans?: Map<string, DefensePlan>;
 }
 
+/**
+ * Seed of the autoplay bot for a duel seed: the Duel Arena's autoplay (duelRuntime) and headless runs (the MCP
+ * duel tool, the legacy harness) derive the bot from the fight seed the same way, so one seed = one fight.
+ */
+export function botSeedFor(duelSeed: number): number {
+  return duelSeed * 7919 + 13;
+}
+
 export function createBot(config: BotConfig): DuelBot {
   return { config: { ...config, accuracy: Math.min(1, Math.max(0, config.accuracy)) }, rng: (config.seed ?? 7) >>> 0, plan: null, lastAttackPress: -1e9 };
 }

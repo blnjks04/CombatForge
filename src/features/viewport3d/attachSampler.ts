@@ -14,17 +14,21 @@ import { clipTimeForMove, hasAnimWarp, poseFrameAt } from './animTime';
 import { TimelineClipPlayer } from './clipPlayer';
 import type { AttachFrameAt } from './collision';
 import { rigidMatrix } from './gizmoMath';
-import { cloneWithRestPose } from './modelLoader';
+import { cloneWithRestPose } from '../../lib/motion/restPose';
+import { type InPlaceSpec, inPlaceSpecFor } from '../../lib/motion/inPlace';
 import { getMoveClip, type LoadedModel, type ModelState, selectUsesCustomRig } from './modelStore';
 import { computePose, getMotionTiming } from './pose';
 import { getProceduralSocketMatrix, isProceduralSocket } from './proceduralSockets';
 
-class BoneSampler {
+/** Anything with the imported scene graph and its bone list: a LoadedModel (viewport) or a lib/motion RigModel. */
+export type SampleableRig = Pick<LoadedModel, 'scene' | 'bones'>;
+
+export class BoneSampler {
   private readonly root: Object3D;
   private readonly player: TimelineClipPlayer;
   private readonly nodes = new Map<string, Object3D | null>();
 
-  constructor(private readonly model: LoadedModel) {
+  constructor(private readonly model: SampleableRig) {
     this.root = cloneWithRestPose(model.scene);
     this.player = new TimelineClipPlayer(this.root);
   }
@@ -38,14 +42,14 @@ class BoneSampler {
   }
 
   /** Rigid world matrix of `node` (character-root space: the model wrapper sits at the root). */
-  frameAt(clip: AnimationClip | null, frame: number, node: Object3D, timeSec?: number): Matrix4 {
-    this.pose(clip, frame, timeSec);
+  frameAt(clip: AnimationClip | null, frame: number, node: Object3D, timeSec?: number, inPlace?: InPlaceSpec | null): Matrix4 {
+    this.pose(clip, frame, timeSec, inPlace);
     return rigidMatrix(node.matrixWorld, new Matrix4());
   }
 
-  /** Poses the clone at (clip, frame / time) and updates its world matrices. */
-  pose(clip: AnimationClip | null, frame: number, timeSec?: number): void {
-    this.player.update(clip, frame, timeSec);
+  /** Poses the clone at (clip, frame / time) and updates its world matrices. `inPlace`: see TimelineClipPlayer. */
+  pose(clip: AnimationClip | null, frame: number, timeSec?: number, inPlace?: InPlaceSpec | null): void {
+    this.player.update(clip, frame, timeSec, inPlace);
     this.root.updateMatrixWorld(true);
   }
 
@@ -62,10 +66,10 @@ class BoneSampler {
   }
 }
 
-const samplers = new WeakMap<LoadedModel, BoneSampler>();
+const samplers = new WeakMap<SampleableRig, BoneSampler>();
 
 /** Graph-only posable clone of the loaded model (shared, cached per model). */
-export function getSampler(model: LoadedModel): BoneSampler {
+export function getSampler(model: SampleableRig): BoneSampler {
   let s = samplers.get(model);
   if (!s) {
     s = new BoneSampler(model);
@@ -89,11 +93,12 @@ export function createAttachFrames(
     // Phase 4: the move's bound clip (fallback: toolbar clip) and its anim-speed warped time.
     const clip = getMoveClip(rig, move);
     const warped = hasAnimWarp(move) || !!move.clipBinding;
+    const inPlace = inPlaceSpecFor(move, clip);
     return (hb) => {
       const bone = getAttachBone(hb);
       const node = bone === ROOT_BONE ? null : sampler.node(bone);
       if (!node) return undefined;
-      return (frame) => sampler.frameAt(clip, frame, node, warped && clip ? clipTimeForMove(move, frame, clip.duration) : undefined);
+      return (frame) => sampler.frameAt(clip, frame, node, warped && clip ? clipTimeForMove(move, frame, clip.duration) : undefined, inPlace);
     };
   }
 

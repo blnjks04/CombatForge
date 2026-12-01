@@ -58,6 +58,7 @@ import { createPlayerStats } from './factories';
 import { DEFAULT_FEEL_OPTIONS, FEEL_LIMITS, NEW_CHARGE, NEW_GUARD, NEW_HIT_REACTION, NEW_HITSTOP, NEW_TARGETING, NEW_WARP } from './feelDefaults';
 import { MAX_TOTAL_FRAMES } from './frames';
 import { createId } from './id';
+import { normBaseline } from './baseline/sanitize';
 
 /** Project (de)serialization with tolerant normalization of user-supplied JSON. */
 
@@ -306,6 +307,8 @@ function normClipBinding(v: unknown): ClipBinding | undefined {
   if (!isObj(v) || typeof v.clipName !== 'string' || !v.clipName) return undefined;
   const b: ClipBinding = { clipName: v.clipName };
   if (isNum(v.startTimeSec)) b.startTimeSec = Math.max(0, v.startTimeSec);
+  // Phase 5 (lib/motion): bone whose travel was extracted into rootMotion; non-empty, at most 128 chars.
+  if (typeof v.rootMotionBone === 'string' && v.rootMotionBone.trim()) b.rootMotionBone = v.rootMotionBone.trim().slice(0, 128);
   return b;
 }
 
@@ -565,6 +568,9 @@ export function normalizeProject(raw: unknown): ParseResult {
   if (Array.isArray(raw.playerHurtboxes)) project.playerHurtboxes = normHurtboxList(raw.playerHurtboxes);
   const feelOptions = normFeelOptions(raw.feelOptions);
   if (feelOptions) project.feelOptions = feelOptions;
+  // Phase 5: optional baseline profiles / assignments (absent = nothing changes anywhere)
+  const baseline = normBaseline(raw.baseline);
+  if (baseline) project.baseline = baseline;
   if (version < PROJECT_SCHEMA_VERSION) {
     if (version < 2) project = migrateProjectV1toV2(project);
     project = migrateProjectV2toV3(project);

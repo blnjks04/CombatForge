@@ -1,0 +1,30 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "CombatForge",
+	"Description": "Runs CombatForge 3D compiled combat data (combatforge.ue.v1) on a fixed 60 Hz combat clock with the studio's timing rules, through GAS, and records engine traces (combatforge.trace.v1).",
+	"Category": "Gameplay",
+	"CreatedBy": "CombatForge 3D",
+	"CanContainContent": true,
+	"IsBetaVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "CombatForge",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CombatForgeEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "GameplayAbilities",
+			"Enabled": true
+		}
+	]
+}

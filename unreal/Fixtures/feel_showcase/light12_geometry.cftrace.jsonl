@@ -1,0 +1,18 @@
+{"type":"header","format":"combatforge.trace.v1","engine":"UE 5.7.4","tickRate":60,"exportId":"cf1-98c5eac2b415b832","scenario":"light12_geometry","startedAt":"2026-12-01T12:19:08.538Z"}
+{"type":"move_start","tick":0,"t":0,"actor":"player","exec":0,"moveId":"mv_fs_l1"}
+{"type":"cue","tick":7,"t":0.116667,"actor":"player","exec":0,"moveId":"mv_fs_l1","cueId":"mv_fs_l1_cue_swg1","cueType":"sfx_swing","trigger":"frame"}
+{"type":"contact","tick":10,"t":0.166667,"actor":"player","exec":0,"moveId":"mv_fs_l1","frame":10,"hitboxId":"mv_fs_l1_hb_blade","victim":"dummy","blocked":false,"hurtboxId":"__default_body"}
+{"type":"cue","tick":10,"t":0.166667,"actor":"player","exec":0,"moveId":"mv_fs_l1","cueId":"mv_fs_l1_cue_imp1","cueType":"sfx_impact","trigger":"on_hit"}
+{"type":"cue","tick":10,"t":0.166667,"actor":"player","exec":0,"moveId":"mv_fs_l1","cueId":"mv_fs_l1_cue_vfx1","cueType":"vfx_spark","trigger":"on_hit"}
+{"type":"hitstop_end","tick":15,"t":0.25,"actor":"player","exec":0,"side":"attacker","subject":"player","contactTick":10,"startTick":10,"heldTicks":4,"mode":"freeze"}
+{"type":"hitstop_end","tick":15,"t":0.25,"actor":"player","exec":0,"side":"victim","subject":"dummy","contactTick":10,"startTick":10,"heldTicks":4,"mode":"freeze"}
+{"type":"move_end","tick":17,"t":0.283333,"actor":"player","exec":0,"moveId":"mv_fs_l1","frame":12,"reason":"cancelled"}
+{"type":"move_start","tick":17,"t":0.283333,"actor":"player","exec":1,"moveId":"mv_fs_l2","from":{"exec":0,"moveId":"mv_fs_l1","linkId":"mv_fs_l1_lnk_light","frame":13}}
+{"type":"cue","tick":23,"t":0.383333,"actor":"player","exec":1,"moveId":"mv_fs_l2","cueId":"mv_fs_l2_cue_swg1","cueType":"sfx_swing","trigger":"frame"}
+{"type":"contact","tick":26,"t":0.433333,"actor":"player","exec":1,"moveId":"mv_fs_l2","frame":9,"hitboxId":"mv_fs_l2_hb_blade","victim":"dummy","blocked":false,"hurtboxId":"__default_body"}
+{"type":"cue","tick":26,"t":0.433333,"actor":"player","exec":1,"moveId":"mv_fs_l2","cueId":"mv_fs_l2_cue_imp1","cueType":"sfx_impact","trigger":"on_hit"}
+{"type":"cue","tick":26,"t":0.433333,"actor":"player","exec":1,"moveId":"mv_fs_l2","cueId":"mv_fs_l2_cue_vfx1","cueType":"vfx_spark","trigger":"on_hit"}
+{"type":"hitstop_end","tick":33,"t":0.55,"actor":"player","exec":1,"side":"attacker","subject":"player","contactTick":26,"startTick":26,"heldTicks":6,"mode":"freeze"}
+{"type":"hitstop_end","tick":33,"t":0.55,"actor":"player","exec":1,"side":"victim","subject":"dummy","contactTick":26,"startTick":26,"heldTicks":6,"mode":"freeze"}
+{"type":"victim_actionable","tick":50,"t":0.833333,"actor":"player","exec":1,"victim":"dummy","contactTick":26,"reaction":"flinch"}
+{"type":"move_end","tick":60,"t":1,"actor":"player","exec":1,"moveId":"mv_fs_l2","frame":37,"reason":"finished"}

@@ -3,10 +3,12 @@ import { FlaskConical, Maximize2, Minimize2, X } from 'lucide-react';
 import { ErrorBoundary } from '../../components/ui/ErrorBoundary';
 import { LAB_SECTIONS, type LabSection, useLabStore } from '../../store/useLabStore';
 import { ABSection } from './ABSection';
+import { BaselineSection } from './BaselineSection';
 import { BatchSection } from './BatchSection';
 import { ChecklistSection, useChecklist } from './ChecklistSection';
 import { ConditionsSection, DisplaySection, DuelSection, DummySection } from './ConditionsSections';
 import { FeelOptionsSection } from './FeelOptionsSection';
+import { GateSection } from './GateSection';
 import { severityClass } from './labUi';
 import { useLabUi } from './useLabUi';
 
@@ -31,6 +33,7 @@ const SECTION_LABEL: Record<LabSection, string> = {
   ab: 'A/B',
   batch: 'Batch',
   checklist: 'Checklist',
+  baseline: 'Baseline',
 };
 
 const SECTION_TITLE: Record<LabSection, string> = {
@@ -42,6 +45,7 @@ const SECTION_TITLE: Record<LabSection, string> = {
   ab: '현재 무브 A/B 스냅샷 비교 · 교체',
   batch: '여러 무브 일괄 편집',
   checklist: '현재 무브의 손맛 체크리스트',
+  baseline: '기준선 평가와 무기 게이트 판정 (pipeline_gate와 같은 숫자)',
 };
 
 function isTypingTarget(t: EventTarget | null): t is HTMLElement {
@@ -191,5 +195,15 @@ function renderSection(section: LabSection): ReactNode {
       return <BatchSection />;
     case 'checklist':
       return <ChecklistSection />;
+    case 'baseline':
+      return (
+        <div className="space-y-3">
+          <BaselineSection />
+          <section className="space-y-2 border-t border-forge-700 pt-2" aria-label="Gate">
+            <h3 className="text-[11px] font-semibold tracking-wider text-slate-300 uppercase">Gate</h3>
+            <GateSection />
+          </section>
+        </div>
+      );
   }
 }

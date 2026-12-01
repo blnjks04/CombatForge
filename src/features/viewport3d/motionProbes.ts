@@ -6,16 +6,16 @@
  * per (move, rig, weapon) — they are called repeatedly by other features.
  */
 import { Matrix4, type Object3D, Vector3 } from 'three';
+import { applyMoveRootMotion, pickTipBoneName, poseMoveFrame, sampleRigTipPath, tipSpeedsFromPath } from '../../lib/motion/tipPath';
 import type { MoveData, WeaponArchetype } from '../../types/combat';
 import { findMove } from '../../lib/combatMath';
 import { DEFAULT_FPS } from '../../lib/constants';
 import { useCombatStore } from '../../store/useCombatStore';
 import { evaluateRootMotion } from '../feel/rootMotion';
-import { clipTimeForMove, poseFrameAt } from './animTime';
+import { poseFrameAt } from './animTime';
 import { getSampler } from './attachSampler';
-import { type LoadedModel, type ModelState, getMoveClip, selectUsesCustomRig, useModelStore } from './modelStore';
+import { type ModelState, getMoveClip, selectUsesCustomRig, useModelStore } from './modelStore';
 import { JOINT_NAMES, type Pose, computePose, getMotionTiming } from './pose';
-import { rootMotionMatrix } from './rootMotionFrame';
 import { getHandMatrix } from './skeleton';
 import { getWeaponSpec, getWeaponTipDistance } from './weaponGeometry';
 
@@ -30,22 +30,18 @@ export const RESPONSE_MOVE_EPS = 0.01;
 export const RESPONSE_YAW_EPS = 2;
 
 const _m = new Matrix4();
-const _rm = new Matrix4();
 const _v = new Vector3();
+
+// Phase 5: the GLB tip path / speed and the tip bone choice live in lib/motion/tipPath (shared with the headless
+// swing analysis); re-exported here for existing importers.
+export { pickTipBoneName };
 
 function lastIndex(move: Pick<MoveData, 'totalFrames'>): number {
   return Math.max(0, Math.round(Number.isFinite(move.totalFrames) ? move.totalFrames : 1) - 1);
 }
 
-/** Speeds from per-frame positions: backward difference × 60 (frame 0 = 0). */
-function speedsFrom(points: Vector3[]): number[] {
-  return points.map((p, i) => (i === 0 ? 0 : p.distanceTo(points[i - 1]) * DEFAULT_FPS));
-}
-
-function withRootMotion(move: MoveData, f: number, p: Vector3): Vector3 {
-  if (!move.rootMotion || move.rootMotion.length === 0) return p;
-  return p.applyMatrix4(rootMotionMatrix(evaluateRootMotion(move, f), _rm));
-}
+const speedsFrom = (points: Vector3[]) => tipSpeedsFromPath(points, DEFAULT_FPS);
+const withRootMotion = applyMoveRootMotion;
 
 // ----------------------------------------------------------------------------- procedural
 
@@ -97,38 +93,17 @@ export function proceduralResponseFrame(move: MoveData): number | null {
 
 // ----------------------------------------------------------------------------- GLB rig
 
-const TIP_PATTERNS = [/weapon|sword|blade|katana|tip/i, /(hand[^a-z]*r\b|hand_r|r_hand|righthand|hand\.r|hand_right)/i, /hand/i];
-
-/** Name of the bone used as the "weapon tip" of a GLB rig (weapon bone > right hand > deepest bone). */
-export function pickTipBoneName(model: Pick<LoadedModel, 'bones'>): string | null {
-  for (const re of TIP_PATTERNS) {
-    const b = model.bones.find((x) => re.test(x.name));
-    if (b) return b.name;
-  }
-  const bones = model.bones.filter((b) => b.isBone);
-  const list = bones.length ? bones : model.bones;
-  if (!list.length) return null;
-  return list.reduce((a, b) => (b.depth > a.depth ? b : a)).name;
-}
-
 function poseGlb(move: MoveData, rig: Rig, f: number) {
   const sampler = getSampler(rig.model!);
-  const clip = getMoveClip(rig, move);
-  sampler.pose(clip, f, clip ? clipTimeForMove(move, f, clip.duration) : undefined);
+  poseMoveFrame(sampler, move, getMoveClip(rig, move), f);
   return sampler;
 }
 
 export function sampleGlbTipSpeed(move: MoveData, rig: Rig): number[] | null {
   if (!rig.model) return null;
   const name = pickTipBoneName(rig.model);
-  const node = name ? getSampler(rig.model).node(name) : null;
-  if (!node) return null;
-  const pts: Vector3[] = [];
-  for (let f = 0; f <= lastIndex(move); f++) {
-    poseGlb(move, rig, f);
-    pts.push(withRootMotion(move, f, new Vector3().setFromMatrixPosition(node.matrixWorld)));
-  }
-  return speedsFrom(pts);
+  const pts = name ? sampleRigTipPath(getSampler(rig.model), move, getMoveClip(rig, move), { bone: name }) : null;
+  return pts ? speedsFrom(pts) : null;
 }
 
 export function glbResponseFrame(move: MoveData, rig: Rig): number | null {

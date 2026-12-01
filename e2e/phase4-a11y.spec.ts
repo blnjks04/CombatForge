@@ -9,7 +9,7 @@ import { openLab, type LabSection } from './phase4-lab.helpers';
  */
 
 const TABS = ['studio', 'balance', 'combo', 'duel', 'export'] as const;
-const LAB_SECTIONS: LabSection[] = ['conditions', 'dummy', 'duel', 'display', 'feel', 'ab', 'batch', 'checklist'];
+const LAB_SECTIONS: LabSection[] = ['conditions', 'dummy', 'duel', 'display', 'feel', 'ab', 'batch', 'checklist', 'baseline'];
 
 /** Waits until the tab's panel rendered its feature root. */
 async function gotoTab(page: Page, tab: (typeof TABS)[number]): Promise<void> {

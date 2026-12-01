@@ -217,6 +217,13 @@ export interface ClipBinding {
   clipName: string;
   /** Source time (seconds) shown at move frame 0. */
   startTimeSec?: number;
+  /**
+   * Phase 5. The bone whose horizontal travel and yaw were extracted from this clip into `move.rootMotion`
+   * (lib/motion). When set, the clip is played IN PLACE along that bone (its x/z translation and yaw relative to
+   * the clip start are removed), like a root-motion montage in Unreal, so the travel is not shown twice.
+   * Undefined = the clip plays as authored (pre-Phase-5 behaviour).
+   */
+  rootMotionBone?: string;
 }
 
 /**
@@ -475,6 +482,117 @@ export interface PlayerStats {
   guard?: GuardSettings;
 }
 
+// ----------------------------------------------------------------------------- Phase 5: baseline (optional)
+
+/**
+ * Phase 5. The part a hit plays in a combo, used to pick its target ranges (lib/baseline).
+ * `opener` first hit of a string, `followup` a middle hit, `heavy` a standalone heavy / charged hit,
+ * `launcher` puts the victim in the air, `finisher` ends a string, `multi` a multi-hit move (several
+ * contacts in one execution). Moves that cannot hit (dodge, step, parry) have no role.
+ */
+export type BaselineRole = 'opener' | 'followup' | 'heavy' | 'launcher' | 'finisher' | 'multi';
+
+/** Phase 5. Default weight class of the baseline table (lib/baseline/defaultTable). */
+export type BaselineWeightClass = 'light' | 'medium' | 'heavy';
+
+/** Phase 5. Inclusive target range; `null` = open on that side. */
+export type BaselineRange = [min: number | null, max: number | null];
+
+/**
+ * Phase 5. Target ranges of one hit (a move in one role). Every field is optional: an absent field is
+ * not checked (or, in a profile that `inherits` a weight class, comes from that class). Frames and
+ * ticks are 60 Hz. See lib/baseline/evaluate.ts for the exact definition of every metric.
+ */
+export interface BaselineHitTargets {
+  startup?: BaselineRange;
+  /** Active span per hit (the max is multiplied by the number of contacts). */
+  active?: BaselineRange;
+  recovery?: BaselineRange;
+  total?: BaselineRange;
+  hitstopAttacker?: BaselineRange;
+  hitstopVictim?: BaselineRange;
+  /** victim hitstop − attacker hitstop. */
+  hitstopSplit?: BaselineRange;
+  hitstun?: BaselineRange;
+  blockstun?: BaselineRange;
+  advantageOnHit?: BaselineRange;
+  advantageOnBlock?: BaselineRange;
+  hitConfirm?: BaselineRange;
+  knockback?: BaselineRange;
+  reactionTypes?: HitReactionType[];
+  realTicks?: BaselineRange;
+  hitShake?: BaselineRange;
+  /** Feedback cue strengths (authored intensity). A listed cue is required. */
+  cueSwing?: BaselineRange;
+  cueImpact?: BaselineRange;
+  cueShake?: BaselineRange;
+  /** Number of distinct accent cue kinds on hit (hit_flash, screen_flash, fov_kick, rumble, slow_mo). */
+  cueAccent?: BaselineRange;
+}
+
+/** Phase 5. Targets of a whole combo route (first attack → last attack). */
+export interface BaselineRouteTargets {
+  /** Stop ticks of the last attack − stop ticks of the first attack. */
+  hitstopRise?: BaselineRange;
+  /** Stop ticks of the last attack − max stop ticks of the earlier attacks. */
+  hitstopPeak?: BaselineRange;
+  /** Damage of the last attack / damage of the first attack. */
+  damageRise?: BaselineRange;
+  /** Reaction rank of the last attack − max rank of the earlier attacks (only when the last attack is a heavy / launcher / finisher). */
+  reactionPeak?: BaselineRange;
+  /** Every attack → attack link must be a TRUE COMBO on hit. */
+  requireTrueCombos?: boolean;
+  /** Route real ticks divided by its number of attacks. */
+  ticksPerAttack?: BaselineRange;
+}
+
+/** Phase 5. Where a reference profile came from (measured values of a reference game). */
+export interface BaselineReferenceInfo {
+  game?: string;
+  /** Frame rate / unit of the source measurements (converted to 60 Hz frames on import). */
+  sourceFps: number;
+  sourceUnit: 'frames' | 'seconds';
+  /** Tolerance used to turn each measured value into a range: ±max(frames, value × pct / 100). */
+  toleranceFrames: number;
+  tolerancePct: number;
+  /** Number of measured moves per role. */
+  samples: Partial<Record<BaselineRole, number>>;
+}
+
+/** Phase 5. A baseline profile: target ranges per role + route targets. */
+export interface BaselineProfile {
+  id: string;
+  name: string;
+  /** `default` = the built-in table (never stored), `custom` = authored, `reference` = imported measurements. */
+  source: 'default' | 'custom' | 'reference';
+  /** Unchecked metrics fall back to this default class (absent = unmeasured metrics are not checked). */
+  inherits?: BaselineWeightClass;
+  description?: string;
+  roles: Partial<Record<BaselineRole, BaselineHitTargets>>;
+  route?: BaselineRouteTargets;
+  reference?: BaselineReferenceInfo;
+}
+
+/** Phase 5. Which profile a weapon is evaluated against, and how hard (the designer's "heavier / snappier"). */
+export interface BaselineWeaponSetting {
+  /** A default profile id (`default_light|medium|heavy`) or the id of a stored profile. Absent = from the weapon category. */
+  profileId?: string;
+  /** Weight / impact knob 0.5..1.5 (1 = as tabled): scales hitstop, hit shake, knockback, camera shake ranges. */
+  intensity?: number;
+  /** Tempo knob 0.5..1.5 (1 = as tabled, > 1 snappier): divides startup / recovery / total / stun / real-time ranges. */
+  tempo?: number;
+}
+
+/** Phase 5. Optional project data of the baseline. Absent = defaults everywhere; nothing else changes. */
+export interface BaselineSettings {
+  /** Custom and reference profiles. */
+  profiles?: BaselineProfile[];
+  /** Per weapon id. */
+  weapons?: Record<string, BaselineWeaponSetting>;
+  /** Per move id: the role, when it cannot be inferred (name, hits, route position, damage). */
+  moveRoles?: Record<string, BaselineRole>;
+}
+
 export interface CombatProject {
   /** Schema version, see PROJECT_SCHEMA_VERSION. */
   version: number;
@@ -489,6 +607,8 @@ export interface CombatProject {
   playerHurtboxes?: HurtboxVolume[];
   /** v3. Feedback strength multipliers. Undefined = all 1. */
   feelOptions?: FeelOptions;
+  /** Phase 5. Baseline profiles / assignments (lib/baseline). Undefined = the default table, nothing else changes. */
+  baseline?: BaselineSettings;
 }
 
 /**
@@ -502,5 +622,6 @@ export interface CombatProject {
  *   link.condition / blendFrames / direction, pattern tracking + stun fields, enemy.hurtboxes,
  *   player.guard, project.playerHurtboxes / feelOptions.
  *   RULE: AN ABSENT V3 FIELD MEANS EXACTLY THE PRE-V3 BEHAVIOUR.
+ *   Phase 5 adds the optional project.baseline (still version 3: absent = nothing changes).
  */
 export const PROJECT_SCHEMA_VERSION = 3;

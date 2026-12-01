@@ -9,7 +9,7 @@
 import type { EnemyProfile, FeelOptions, MoveData, PlayerStats, WeaponArchetype } from '../../types/combat';
 import { classifyLink, type LinkKind } from '../../lib/frameAdvantage';
 import { getLinkWindow, isLinkBlocked } from '../../lib/hitFeel';
-import { createFeelPlanner, simulateCombat, type SweepOptions } from './simEngine';
+import { createFeelPlanner, simulateCombat, type SimResult, type SweepOptions } from './simEngine';
 import { computeMoveFeel, withHitstopFrames } from './simFeelCore';
 
 export type RouteStepKind = LinkKind | 'no_link' | 'loop';
@@ -130,6 +130,14 @@ export function analyzeRouteFeel(
     moveLinks: count('no_hit'),
     longestChain: longest,
   };
+}
+
+/**
+ * The Balance Sim "Hitstop cost" KPI: 1 − real DPS / DPS, i.e. the share of damage output that hitstop and slow-mo
+ * cost (`result` = the legacy run, `real` = the same run with `countHitstop`). 0 when the route is empty or deals no DPS.
+ */
+export function hitstopCost(result: Pick<SimResult, 'empty' | 'dps'>, real: Pick<SimResult, 'dps'>): number {
+  return !result.empty && result.dps > 0 ? 1 - real.dps / result.dps : 0;
 }
 
 // ============================================================================ hitstop scaling

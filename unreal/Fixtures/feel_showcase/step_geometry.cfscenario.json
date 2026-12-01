@@ -1,0 +1,26 @@
+{
+  "format": "combatforge.scenario.v1",
+  "name": "step_geometry",
+  "exportId": "cf1-98c5eac2b415b832",
+  "victim": {
+    "mode": "hit"
+  },
+  "contacts": "geometry",
+  "steps": [
+    {
+      "moveId": "mv_fs_step"
+    },
+    {
+      "moveId": "mv_fs_lunge",
+      "linkId": "mv_fs_step_lnk_light_fwd"
+    },
+    {
+      "moveId": "mv_fs_l2",
+      "linkId": "mv_fs_lunge_lnk_light"
+    },
+    {
+      "moveId": "mv_fs_l3",
+      "linkId": "mv_fs_l2_lnk_light"
+    }
+  ]
+}

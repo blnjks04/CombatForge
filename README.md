@@ -8,10 +8,15 @@
 1~3명의 적을 상대로 직접(또는 봇으로) 싸워 봅니다. 콤보 그래프, 밸런스 시뮬레이션, **Unreal Engine 5 / Unity / Godot 4** 내보내기
 (UE5는 몽타주 노티파이를 배치하는 **에디터 Python 스크립트**와 **GAS C++** 포함)도 함께 제공합니다.
 
-브라우저에서만 동작하는 로컬 웹 앱입니다 (서버·계정 없음). 프로젝트는 브라우저 `localStorage`에 자동 저장되고,
+(Phase 5) 같은 계산 코드를 **AI 에이전트가 화면 없이** 쓸 수 있습니다. MCP 서버로 "대검, 묵직하게, 3타, 마지막 넉다운" 같은 짧은 지시를
+받은 에이전트가 무기 등급별 **기준표**, Validator·체크리스트, 그리고 **Unreal 플러그인**이 기록한 엔진 트레이스와의 비교(타이밍과 타격 위치)를 통과할 때까지
+스스로 수치를 고치고, 사람은 마지막에 직접 쳐 보고 확인합니다 ([AI 에이전트 파이프라인](#ai-에이전트-파이프라인-mcp--unreal-phase-5)).
+
+브라우저에서만 동작하는 로컬 웹 앱입니다 (서버·계정 없음, MCP 서버는 선택 사항인 별도 Node 프로세스). 프로젝트는 브라우저 `localStorage`에 자동 저장되고,
 `.combatforge.json` 파일로 저장/불러오기 할 수 있습니다. 예전(스키마 v1 / v2) 파일은 불러올 때 **자동으로 v3로 마이그레이션**됩니다.
 
 - [5분 만에 첫 타격감 튜닝](#5분-만에-첫-타격감-튜닝)
+- [AI 에이전트 파이프라인 (MCP · Unreal)](#ai-에이전트-파이프라인-mcp--unreal-phase-5)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Install & Run](#install--run)
@@ -19,7 +24,7 @@
 - [Data Model](#data-model) · [Schema v3 & migration](#schema-v3--자동-마이그레이션)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 - [Hit-feel Formulas](#hit-feel-formulas) · [Balance Sim Formulas](#balance-sim-formulas) · [Duel Arena rules](#duel-arena-rules)
-- [Engine Export: UE5](#unreal-engine-5-datatable-import-guide) ([Python + GAS pipeline](#ue5-editor-python--gas-pipeline)) · [Unity](#unity-scriptableobject-import-guide) · [Godot 4](#godot-4-import-guide)
+- [Engine Export: UE5](#unreal-engine-5-datatable-import-guide) ([Python + GAS pipeline](#ue5-editor-python--gas-pipeline), [CombatForge 플러그인](#combatforge-unreal-플러그인-v3-데이터-phase-5)) · [Unity](#unity-scriptableobject-import-guide) · [Godot 4](#godot-4-import-guide)
 - [Known Limitations](#known-limitations)
 
 ---
@@ -42,6 +47,88 @@
    그대로 적용되며, 전투 중 데이터를 고치면 *Hot apply* 로 리셋 없이 반영할 수 있습니다.
 6. **Lab 체크리스트**: 툴바의 플라스크 버튼으로 **Feel Lab** 을 열고 *Checklist* 탭에서 남은 문제(강공격 히트스톱 0, 헛스윙에도 타격음,
    적중 시 불리, 히트 확인 창 부족 등)를 확인합니다. 항목의 버튼으로 해당 필드로 바로 이동하거나 고칠 수 있습니다.
+
+---
+
+## AI 에이전트 파이프라인 (MCP · Unreal, Phase 5)
+
+AI 에이전트가 화면 없이 이 스튜디오를 다룹니다. **MCP 서버**(`src/mcp`, stdio)가 프로젝트 읽기·쓰기, 분석, Balance Sim, Duel 봇 대전,
+Validator·체크리스트, 무기 등급별 **기준표(baseline)**, GLB 모션 분석, Unreal 내보내기·헤드리스 실행, 엔진 트레이스 비교를 도구 46개로 제공하고,
+모든 숫자는 웹 UI와 같은 코드에서 나옵니다. 에이전트는 짧은 지시를 받아 `pipeline_gate` 가 세 기준을 모두 통과(`done`)할 때까지 스스로 고칩니다.
+
+1. **기준표**: 각 공격이 역할(opener / followup / heavy / launcher / finisher / multi)에 맞는 목표 범위 안에 있고, 공격 사이 연결이 진짜 콤보이며
+   히트스톱이 점점 커집니다. 무기 카테고리가 등급(light / medium / heavy)을 정하고, "묵직하게"·"빠르게" 같은 말은 강도·템포 조정이 됩니다
+   ("더 묵직하게", "좀 더 빠르게 해줘" 처럼 말해도 한 단계로 받아들입니다).
+   참고 게임의 실측값을 넣어 기준으로 쓸 수도 있습니다.
+2. **규칙**: Validator와 Feel Lab 체크리스트가 아무것도 지적하지 않습니다.
+3. **엔진**: Unreal의 **CombatForge 플러그인**(GAS 기반, 60 Hz 전투 클럭)이 같은 데이터로 기록한 트레이스를 두 가지로 확인합니다.
+   **타이밍**은 접촉 이후의 히트스톱·경직·캔슬·큐가 스튜디오 규칙과 틱 단위로 일치하는지, **배치**는 엔진의 겹침 판정으로 맞은 프레임이
+   스튜디오의 지오메트리 예측(더미 위치, 루트 모션, 타깃팅, 넉백으로 밀려나는 더미)과 같고 루트의 모든 타격이 실제로 닿는지입니다.
+   둘 다 통과해야 엔진 기준을 통과합니다.
+
+그다음 사람이 직접 쳐 보고(`readyForPerson`), 말로 피드백하면 에이전트가 수치 조정으로 옮겨 다시 반복합니다. 사람은 Feel Lab의 **Baseline** 탭과
+Export 탭의 **Engine check** 에서 에이전트가 본 숫자를 그대로 봅니다.
+
+### 에이전트 연결
+
+```bash
+npm install
+npm run mcp:build            # dist-mcp/server.mjs (의존성까지 묶은 단일 파일, Node 20+)
+node scripts/mcp-smoke.mjs   # (선택) 서버를 띄워 도구 수(46개)와 편집·분석·검증·Duel·저장 한 바퀴를 확인
+```
+
+저장소 루트의 `.mcp.json` 이 서버를 `combatforge` 로 등록합니다(`node dist-mcp/server.mjs`, 저장소 루트에서 실행). 저장소 루트에서 MCP 클라이언트를
+열면 그대로 연결되고, 다른 클라이언트에는 같은 명령을 stdio 서버로 등록합니다. 코드가 바뀌면 `npm run mcp:build` 를 다시 실행하세요.
+서버는 프로젝트 하나를 메모리에 들고(`blank_project` 로 시작), 편집 호출 하나가 Undo 1단계이며, 상대 경로는 서버 작업 폴더 기준입니다.
+`project_save` 로 저장한 파일은 웹 앱에서 그대로 열립니다.
+
+### 가장 짧은 루프
+
+```text
+project_new {preset: "blank_project"}
+weapon_edit {action: "create", fields: {name: "Greatsword", category: "greatsword"}, emptyMoves: true}
+baseline_plan {hits: 3, ending: "knockdown"}           → 타격마다 역할, 레시피, 목표 범위, 제안 값
+move_create ×3 → move_recipe → move_link {action: "add", sourceMoveId, targetMoveId, condition: "on_hit"} ×2
+route_edit {action: "create", moveIds}
+pipeline_gate {brief: {hits: 3, ending: "knockdown"}}   → nextStage 의 nextActions 를 모두 적용(apply = 그대로 실행할 도구 호출)
+pipeline_gate …                                         → criteria.baseline.pass 와 criteria.rules.pass 가 될 때까지 반복
+                                                          (엔진 단계가 리치 수정으로 시작하면 그 apply 도 적용: 스튜디오 판정으로도 칼이 더미에 닿지 않는 경우)
+ue_install_plugin {project: "<.uproject>"}              → 플러그인 설치 후 <Project>Editor 를 한 번 빌드 (아래 "Unreal에서 확인하기")
+trace_scenario_from_route {routeId, contacts: "geometry", outPath: "route.cfscenario.json"}
+ue_run_scenario {project: "<.uproject>", scenarioPath: "route.cfscenario.json"}   → Unreal 헤드리스 실행, 트레이스 + 비교
+pipeline_gate {traces: [{tracePath, scenarioPath: "route.cfscenario.json"}]}      → 타이밍 + 배치 확인, done / readyForPerson
+project_save {path: "out/greatsword.combatforge.json"}
+```
+
+GLB가 있으면 `motion_inspect` → `motion_analyze_clip`(루트 모션 추출 + 휘두름 구간 제안) → `motion_apply_clip` 으로 클립 길이에 모션을 맞춘 뒤
+같은 루프를 돕니다. `ue_run_scenario {project, routeId}` 는 접촉을 예측 프레임에 강제로 넣는 실행이라 타이밍만 확인합니다
+(`pipeline_gate {traces: [{tracePath, routeId}]}` 의 결과는 `timing_only`, 아직 done 아님). 엔진도 스튜디오도 어떤 타격이 닿지 않는다고 하면
+`misses` 이고 게이트가 히트박스를 앞으로 옮기는 리치 수정을 바로 실행할 호출로 줍니다. 엔진 기록이 예측과 다르면(`mismatch`,
+`placement_mismatch`) 플러그인 / 내보내기 문제이지 튜닝 문제가 아니므로, 데이터를 고쳐 맞추지 않습니다.
+
+이 루프 전체(GLB 세 클립에서 모션 가져오기, 게이트 반복, 리치 수정, 강제 실행 = `timing_only`, 지오메트리 실행 = done, 일부러 칼을 뒤로 뺀 헛침,
+"더 묵직하게" 피드백 → `baseline_assign` + `pipeline_apply_plan` → `ue_write_data` 로 다시 내보내고 재실행, 이전 트레이스는 `stale`)를
+`node scripts/pipeline-e2e.mjs --project <.uproject>` 가 MCP 도구만으로 그대로 실행합니다(먼저 `npm run mcp:build`). `--project` 없이 실행하면
+Unreal 단계는 건너뛰고 스튜디오 예측 트레이스로 엔진 기준을 대신 확인하며(`readyForPerson` 은 false), 그렇게 했다고 출력합니다.
+
+### Unreal에서 확인하기
+
+1. `ue_install_plugin {project: "<.uproject 또는 폴더>"}`: 플러그인 소스를 `Plugins/CombatForge` 에 복사하고 GameplayAbilities와 함께 켠 뒤,
+   현재 데이터(`CombatForgeData.cfue`)를 쓰고 Project Settings › Plugins › CombatForge › Data File Path 를 그 파일로 맞춥니다.
+   (직접 하려면 `unreal/CombatForge` 를 복사하고 같은 설정을 하면 됩니다.)
+2. 프로젝트를 C++로 빌드합니다: `"<UE>/Engine/Build/BatchFiles/Build.bat" <Project>Editor Win64 Development -Project=<.uproject> -WaitMutex -NoHotReload`.
+   플러그인을 설치·갱신한 뒤에는 다시 빌드하고(바뀐 것이 없으면 금방 끝납니다), 데이터만 바뀐 경우에는 빌드할 필요가 없습니다.
+   UE 5.3 이상 대상이며 5.7에서 빌드·실행을 확인했습니다.
+3. 헤드리스 확인(에이전트): 위 루프처럼 `trace_scenario_from_route {routeId, contacts: "geometry", outPath}` → `ue_run_scenario {project, scenarioPath}`
+   → `pipeline_gate {traces: [{tracePath, scenarioPath}]}`. `ue_run_scenario` 는 세션의 현재 데이터를 그때 컴파일해 실행하므로 다시 내보낼 필요가 없습니다.
+   지오메트리 실행에서 타격이 닿지 않아 다음 링크로 넘어가지 못하면 거기서 멈추고 `chainBroken: true` 와 그때까지의 트레이스를 돌려줍니다.
+4. 직접 쳐 보기: 레벨에 `ACFTrainingFighter` 두 개를 약 1.6 m 떨어뜨려 마주 보게 두고(FighterId `player` / Kind Player, `dummy` / Kind Dummy) Play 한 뒤,
+   `Combat.Event.StartMove` 를 보내거나 레벨 블루프린트에서 `TriggerMove("<moveId>")` 를 호출합니다. 아트 없이도 정지·흔들림·플래시·넉백·카메라가
+   스튜디오와 같은 타이밍으로 나옵니다. 몽타주는 선택입니다(데이터의 경로에 만들고 `combatforge_montages.run()`).
+5. 에디터가 떠 있는 동안 `ue_write_data` 로 같은 파일을 다시 쓰면 동작과 동작 사이에 자동으로 다시 읽습니다(핫 리로드).
+
+자세한 내용: 에이전트용 단계별 안내 [docs/AI_PIPELINE.md](docs/AI_PIPELINE.md) · 플러그인 [unreal/README.md](unreal/README.md) ·
+레퍼런스(도구 목록, 기준표, 트레이스 형식과 규칙, 게이트 정의, 한계) [docs/ARCHITECTURE.md §12](docs/ARCHITECTURE.md#12-phase-5-ai-agent-pipeline--reference).
 
 ---
 
@@ -124,6 +211,9 @@
 - **Checklist**: 현재 모션의 손맛 문제 13가지 규칙(강공격 히트스톱 0, 프레임 트리거 타격 큐, 피드백 큐 없음, 접촉 전 캔슬, 후딜 캔슬 불가,
   30fps에서 너무 짧은 판정, 히트 확인 창 부족, 적중 시 불리, 리액션 없음, 긴 선딜에 예비 동작 없음, 약공격에 긴 히트스톱,
   모든 공격이 같은 히트스톱, 첫 3f 안에 반응 없음)과 바로 고치기 / 이동 버튼.
+- (Phase 5) **Baseline**: 현재 모션(과 선택한 콤보 루트)을 무기의 기준표와 비교한 판정·지표 표, 프로필·강도·템포·역할 선택(Undo 가능),
+  그리고 MCP `pipeline_gate` 와 같은 숫자의 **Gate**(세 기준, 엔진 단위별 타이밍·배치 상태, 배치 검증이 다루지 않는 항목(Not judged), 다음 단계와 할 일).
+  여기서는 트레이스를 넣지 않으므로 엔진 기준은 통과하지 않지만, 스튜디오 판정으로 칼이 닿지 않는 타격의 리치 수정은 여기서도 보입니다.
 
 ### Combo Graph 탭
 - 활성 무기의 모션을 노드로, 콤보 링크를 입력(Light / Heavy / Dodge / Jump / Parry)별 색상의 엣지로 표시합니다.
@@ -178,7 +268,11 @@
 - **Engine Export**: UE5 / Unity / Godot 4 대상 파일을 미리보기(구문 강조)하고 복사, 개별 다운로드, 전체 다운로드.
   범위: 전체 무기 또는 활성 무기. 각 엔진의 임포트 가이드가 패널 하단에 표시됩니다.
   UE5 대상에는 기존 4개 파일 뒤에 `import_combatforge.py`(에디터 Python), `CombatNotifyStates.h/.cpp`, `GA_CombatMove.h/.cpp`(GAS)가 추가됩니다.
-  **v3 손맛 데이터(히트스톱 설정, 리액션, 조건, 새 큐 등)는 아직 내보내지 않습니다** ([Known Limitations](#known-limitations)).
+  (Phase 5) 그 뒤에 **v3 손맛 데이터 전체**를 담은 `CombatForgeData.cfue`, 콤보 루트별 `Scenarios/*.cfscenario.json`(접촉 강제: 타이밍 확인용), 플러그인 소스
+  `Plugins/CombatForge/**` 가 붙습니다 ([CombatForge 플러그인](#combatforge-unreal-플러그인-v3-데이터-phase-5)). Unity / Godot 출력은 v3 필드를 아직 내보내지 않습니다.
+- (Phase 5) **Engine check**: Unreal 플러그인이 기록한 트레이스(`.cftrace.jsonl`)를 불러와 스튜디오 예측과 틱 단위로 비교합니다
+  (PASS / FAIL, 오래된 데이터 감지(exportId), 접촉 차이, 검사 표). MCP `trace_compare` 와 같은 보고서입니다. 기대 exportId 는 현재 프로젝트 값으로
+  미리 채워지고(직접 입력하기 전까지 프로젝트를 따라가며, 비우면 검사하지 않음), 시나리오는 받지 않으므로 배치(칼이 닿는지)는 판정하지 않습니다.
 
 ### 공통
 - 모든 편집은 **Undo / Redo** (드래그·슬라이더·기즈모 연속 입력은 한 단계로 합쳐짐).
@@ -231,6 +325,12 @@ npx tsc --noEmit     # 타입 체크만
 # E2E (Playwright): 최초 1회 브라우저 설치 후 실행
 npx playwright install chromium
 npm run test:e2e     # vite build + preview(:4173)를 띄우고 e2e/ 실행
+
+# MCP 서버 (Phase 5)
+npm run mcp:build    # dist-mcp/server.mjs 빌드
+npm run mcp          # stdio로 실행 (보통은 MCP 클라이언트가 .mcp.json 으로 실행)
+node scripts/mcp-smoke.mjs   # 빌드된 서버 스모크 테스트 (도구 46개 확인)
+node scripts/pipeline-e2e.mjs --project <.uproject>   # 파이프라인 전체를 MCP로 실행 (Unreal 프로젝트가 없으면 엔진 단계는 대체 확인)
 ```
 
 헤드리스 스모크 스크린샷: 개발 서버를 띄운 뒤
@@ -277,6 +377,9 @@ CombatForge/
 │  ├─ lib/                    # combatMath(피해·루트 계산), constants, factories, projectIO(v1/v2 → v3 마이그레이션), notify, download
 │  │                          #   손맛 공용(Phase 4): hitFeel, feelTimeline(재생 타임라인·실제 시간), frameAdvantage(유불리·히트 확인·링크 분류),
 │  │                          #   phaseEdit(리플·총 프레임), animWarp, tickRate, batchEdit, targeting, hurtbox, feelDefaults
+│  │                          #   Phase 5: baseline/(기준표·평가·계획·참고값), motion/(헤드리스 GLB·루트 모션 추출·휘두름 분석),
+│  │                          #   engineTrace/(트레이스·시나리오 형식, 예측, 비교), pipeline/(게이트·다음 할 일)
+│  ├─ mcp/                    # (Phase 5) MCP 서버: server, session, instructions, toolkit, tools/*.ts (도구 46개)
 │  ├─ data/presets/           # 샘플 프리셋 (대검·카타나·쌍단검 + 데모 루트 모션/큐, 적 + 공격 패턴, Feel Showcase)
 │  ├─ components/
 │  │  ├─ layout/              # Toolbar, StudioLayout(리사이즈 레이아웃), WeaponMoveList
@@ -292,17 +395,23 @@ CombatForge/
 │     ├─ feel/                # rootMotion(적분), cameraShake, audioSynth(Web Audio SFX), cuePreview
 │     ├─ inspector/           # 인스펙터 섹션 (+ FeelSections: 루트 모션·큐 편집기, HitboxSection: Attach bone,
 │     │                       #   MoveFeelSections: 히트스톱·리액션·입력·타깃팅…, RecipeSection + feelRecipes, SummaryBadges, TotalFramesField)
-│     ├─ lab/                 # Feel Lab 서랍: 조건·더미·Duel·표시·Feel 배율·A/B·일괄 편집·체크리스트
+│     ├─ lab/                 # Feel Lab 서랍: 조건·더미·Duel·표시·Feel 배율·A/B·일괄 편집·체크리스트·(Phase 5) Baseline + Gate
 │     ├─ combos/              # 콤보 그래프(@xyflow/react) + 루트 패널
 │     ├─ simulator/           # 밸런스 시뮬레이션 엔진 + 차트(Recharts) + simFeel(Real DPS, 루트 분류)
 │     ├─ duel/                # Duel Arena: duelEngine(결정론 엔진) / duelBot / duelRuntime / duelFeel, 3D 씬, HUD, 로그, 텔레메트리, 패턴 편집기
+│     ├─ enginecheck/         # (Phase 5) Export 탭의 Engine check 패널 (트레이스 비교)
 │     └─ exporters/           # Validator + UE5/Unity/Godot 내보내기 + 임포트 가이드
 │                             #   exportUE5Pipeline (노티파이 계획·태그), exportUE5Python (에디터 스크립트), exportUE5GAS (C++)
+│                             #   (Phase 5) ueData (combatforge.ue.v1 + exportId), exportUE5Compiled, uePluginBundle (생성 파일)
+├─ unreal/                    # (Phase 5) CombatForge UE 플러그인, HostProject, 골든 트레이스(Fixtures), sync-plugin-bundle 도구
 ├─ e2e/                       # Playwright 테스트 (app / timeline / inspector / combo-sim / export / project + phase3-*.spec.ts + phase4-*.spec.ts)
 ├─ scripts/
 │  ├─ smoke.cjs               # 헤드리스 스크린샷 스모크
-│  └─ screenshots.cjs         # README 스크린샷 생성 (docs/screenshots/)
-└─ docs/                      # ARCHITECTURE.md (계약·testid, §11 = v3 데이터·타이밍 규칙·라이브러리 레퍼런스), screenshots/
+│  ├─ screenshots.cjs         # README 스크린샷 생성 (docs/screenshots/)
+│  ├─ mcp-smoke.mjs           # (Phase 5) 빌드된 MCP 서버 스모크 테스트
+│  └─ pipeline-e2e.mjs        # (Phase 5) AI 파이프라인 전체를 MCP로 실행하는 회귀 확인 (Unreal 선택)
+└─ docs/                      # ARCHITECTURE.md (계약·testid, §11 = v3 데이터·타이밍 규칙, §12 = Phase 5 AI 파이프라인 레퍼런스),
+                              #   AI_PIPELINE.md (에이전트용 안내), intent/, phase5-contract.md (기록), screenshots/
 ```
 
 자세한 내부 계약(스토어 액션, UI 키트, `data-testid` 목록)은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)를 참고하세요.
@@ -351,6 +460,13 @@ CombatForge/
 | `EnemyAttackPattern` | `trackUntilFrame`, `turnRateDegPerSec`, `hitstopFrames`, `playerHitstunFrames`, `playerBlockstunFrames`, `guardStaminaDamage`, `knockbackMeters` |
 | `PlayerStats.guard` | `{ stabilityPct, chipDamagePct, startupFrames }` (없으면 가드 없음) |
 | `CombatProject.feelOptions` | `{ shakeScale, flashScale, hitstopScale, rumbleScale, slowMoScale }` 0–2 (없으면 모두 1) |
+
+**Phase 5 필드** (모두 선택 사항, 스키마는 그대로 v3 — **필드가 없으면 예전과 완전히 같고, 파일에 키도 생기지 않습니다**):
+
+| 필드 | 내용 (없을 때) |
+|---|---|
+| `CombatProject.baseline` | `{ profiles?, weapons?: { [weaponId]: { profileId?, intensity?, tempo? } }, moveRoles? }` — 저장한 기준표 프로필(custom / reference), 무기별 프로필·강도·템포, 모션 역할 (없으면 카테고리 기본 기준표, 역할은 추론) |
+| `ClipBinding.rootMotionBone` | 클립의 이동을 `rootMotion` 으로 뽑아낸 본. 있으면 클립을 그 본 기준 제자리로 재생하고 Unreal에서는 루트 모션 몽타주가 됩니다 (없으면 클립을 저작된 그대로 재생) |
 
 ### Schema v3 & 자동 마이그레이션
 
@@ -561,8 +677,10 @@ Hitstop cost = 1 − Real DPS / DPS
 
 Export & Validate 탭에서 대상 엔진을 고르고 **복사 / 다운로드 / 전체 다운로드** 하세요.
 Validator에 오류가 있으면 내보내기 전에 경고 배너가 표시됩니다. 모든 대상에서 프레임은 0-based inclusive, 60 fps 입니다.
-내보내기는 v2까지의 데이터만 다룹니다: v3 필드(히트스톱 설정, 피격 리액션, 캔슬/링크 조건, 새 큐 타입·트리거, 차지, 타깃팅, 허트박스 등)는
-파일에 들어가지 않으며(레거시 `hitstopFrames` 는 그대로 나감), 엔진에서 다시 가져오기(import)도 아직 없습니다.
+아래 DataTable / Python / GAS 파일과 Unity / Godot 출력은 v2까지의 데이터만 다룹니다: v3 필드(히트스톱 설정, 피격 리액션, 캔슬/링크 조건,
+새 큐 타입·트리거, 차지, 타깃팅, 허트박스 등)는 들어가지 않습니다(레거시 `hitstopFrames` 는 그대로 나감). (Phase 5) v3 데이터는 UE5 대상의
+`CombatForgeData.cfue` 와 **CombatForge 플러그인**으로 Unreal에 갑니다([아래](#combatforge-unreal-플러그인-v3-데이터-phase-5)).
+엔진에서 데이터를 다시 가져오는 기능은 없고, 엔진이 기록한 트레이스만 읽어 비교합니다.
 
 ### Unreal Engine 5: DataTable import guide
 
@@ -627,6 +745,31 @@ UE 5.3+ 기준. 노티파이 시간은 모두 **frame / 60.0 초** (0-based, 상
    스태미나는 `StaminaCostEffect`(SetByCaller `Combat.Data.StaminaCost`), 피해는 `DamageEffect`(`Combat.Data.Damage` / `Combat.Data.Poise`)로 적용합니다.
 9. **히트박스 소켓**: `attachBone` 이 `root` 면 소켓 없음(메시 위치 + 액터 회전 기준), 그 외에는 같은 이름의 본/소켓 기준입니다. 허트박스가 Overlap으로 응답하는 전용 트레이스 채널을 권장합니다.
    몽타주를 열어 CF_ 노티파이 위치가 CombatForge 타임라인의 프레임/60초와 같은지 확인하세요(히트박스 노티파이 `bDebugDraw` 로 PIE에서 스윕 형상 표시).
+
+### CombatForge Unreal 플러그인 (v3 데이터, Phase 5)
+
+UE5 내보내기 뒤에 붙는 파일과 저장소의 `unreal/` 폴더입니다. 기존 DataTable / Python / GAS 흐름과 따로 동작하며, 둘 중 하나만 써도 됩니다.
+
+| 파일 / 폴더 | 내용 |
+|---|---|
+| `CombatForgeData.cfue` | `combatforge.ue.v1` JSON. 스튜디오가 이미 계산한 값(스케일 반영한 히트스톱 틱, 리액션, 적중 상태별 링크 창, 예측 접촉, 헛침 프레임, 큐 순서와 지연, 프레임별 루트 모션과 몽타주 시간)을 cm · 60 Hz 틱 단위로 담습니다. `exportId` 가 데이터 버전입니다(내용 해시). |
+| `Scenarios/*.cfscenario.json` | 콤보 루트마다 하나(접촉 강제, 맞는 더미). 플러그인의 헤드리스 실행기(`-run=CombatForgeScenario`)가 재생해 트레이스를 씁니다. 접촉을 예측 프레임에 넣으므로 타이밍만 확인하며, 칼이 닿는지(배치)는 MCP `trace_scenario_from_route {contacts: "geometry"}` 로 만든 지오메트리 시나리오로 확인합니다. |
+| `Plugins/CombatForge/**` | 플러그인 소스(런타임 + 에디터 모듈, GameplayAbilities 사용). 프로젝트의 `Plugins/` 에 복사해 빌드합니다. 모든 프로젝트에 같은 소스입니다. |
+
+- 플러그인의 60 Hz 고정 클럭이 ARCHITECTURE §11.2의 타이밍 규칙 그대로 히트스톱·경직·캔슬·큐·슬로 모션을 계산하고, 몽타주가 클럭을 따라갑니다.
+  기본 연출(넉백·띄우기, 히트 셰이크, 히트 플래시, 카메라 셰이크·FOV 킥·화면 플래시, 진동, 링크 블렌드, 가드)은 아트 없이도 켜져 있고 하나씩 끌 수 있습니다.
+- 피해는 스튜디오와 같은 숫자입니다(`computeHitDamage` / `computeHitPoise`, Duel 규칙). 공격력·방어력은 GAS 속성(`AttackPower`, `Defense`)이고
+  피해 실행 `UCFDamageExecution` 이 적용합니다. 약점(겹친 허트박스 중 가장 높은 `damageMultiplier`), 강인도 붕괴, 강인도·스태미나 회복, 차지 중
+  스태미나 소모, 가드 칩·가드 스태미나도 들어가며 하나씩 끄거나 바꿀 수 있습니다.
+- 지오메트리 시나리오(`"contacts": "geometry"`)에서는 플러그인의 겹침 판정이 접촉을 정합니다. 위치·타깃팅·넉백으로 밀리는 더미·연계 시작 위치는
+  스튜디오와 같은 규칙(G1–G13, [ARCHITECTURE §12.7](docs/ARCHITECTURE.md#127-trace-and-scenario-formats-the-hand-over-rules-and-geometry-conventions-the-definition))을 따릅니다.
+- 데이터 경로: Project Settings › Plugins › CombatForge › Data File Path. 파일이 바뀌면 동작과 동작 사이에 다시 읽습니다. Content Browser로 `.cfue` 를 임포트해 데이터 에셋으로 쓸 수도 있습니다.
+- 몽타주 표시(선택): 에디터 Python 콘솔에서 `import combatforge_montages; combatforge_montages.run(r"<경로>/CombatForgeData.cfue")` — `CF3_` 트랙에 표시용 노티파이를 몽타주 시간 위치에 찍습니다.
+- 검증: `UnrealEditor-Cmd.exe <프로젝트>.uproject -run=CombatForgeScenario -Data=<.cfue> -Scenario=<.cfscenario.json> -unattended -nullrhi -nosplash`
+  → `Saved/CombatForge/Traces/*.cftrace.jsonl`. Export 탭의 **Engine check** 나 MCP `trace_compare` / `ue_run_scenario` 로 비교합니다. 게임 중에는 콘솔 `CombatForge.Trace.Start` / `CombatForge.Trace.Stop`.
+  `-InWorld`(게임 경로로 다시 재생), `-SelfTest`, `-DamageTest`, `-GeometryTest`, `-MontageTest`, `-Present`, `-Poses` 는 [unreal/README.md](unreal/README.md)의 "Run headless" 에 있습니다.
+
+빌드 방법, 클래스, 기본 연출 스위치, 명령 플래그는 [unreal/README.md](unreal/README.md), 데이터·트레이스 형식은 [ARCHITECTURE §12](docs/ARCHITECTURE.md#12-phase-5-ai-agent-pipeline--reference)에 있습니다.
 
 ### Unity: ScriptableObject import guide
 
@@ -762,8 +905,16 @@ poise  = poiseDamage × hitbox.poiseMultiplier
 
 ## Known Limitations
 
-- **엔진 내보내기 / 가져오기에 v3 데이터가 없습니다.** UE5 / Unity / Godot 출력은 Phase 3와 같고, 히트스톱 설정·리액션·조건·새 큐 등 v3 필드는
-  내보내지 않습니다. 엔진에서 다시 가져오는 기능도 없습니다.
+- **v3 데이터는 Unreal(CombatForge 플러그인)로만 나갑니다.** Unity / Godot 출력과 UE5의 DataTable / Python / GAS 파일은 Phase 3와 같고 v3 필드를
+  내보내지 않습니다. 엔진에서 데이터를 다시 가져오는 기능은 없습니다(트레이스 비교만 있음).
+- (Phase 5) **CombatForge 플러그인은 UE 5.7에서만 빌드·실행을 확인했습니다**(대상은 5.3 이상). 적 공격 패턴·공격 주기·공격 피해·등급은
+  `.cfue` 에 들어가지만 플러그인이 쓰지 않습니다(플러그인에는 적 AI가 없음). 방어력·강인도·강인도 회복·약점 배율은 적용되지만, 카운터 히트의
+  강인도 ×1.5 는 적용되지 않고 강인도 붕괴는 태그와 이벤트만 냅니다(경직 자체는 게임 쪽 몫).
+- (Phase 5) **MCP 분석과 게이트의 기준 1·2는 예측 접촉**을 씁니다(지오메트리 없음). 칼이 실제로 닿는지는 기준 3의 배치 확인(엔진 지오메트리 실행 vs
+  스튜디오 지오메트리 예측), `duel_run`, Studio 뷰포트로 확인됩니다. 체크리스트의 `slow_response`(3D 리그 필요)는 헤드리스로 돌지 않습니다.
+- (Phase 5) **배치 검증은 시나리오 모델 안에서만 유효합니다** (게이트의 `criteria.engine.notJudged`): 시나리오와 다른 거리·대상(기본 1.6 m 앞,
+  기본 몸통 또는 지정한 적), 몸끼리 막힘(지오메트리 실행은 충돌을 끔), 게임에서 링크할 때의 록온(`bLockOnAtLink`, 기본 꺼짐), 본·소켓에 붙은
+  히트박스(루트 기준으로만 판정), 같은 배율의 박스 허트박스끼리 겹칠 때 어느 쪽에 맞았는지, 1 mm 안쪽으로 닿을락 말락 하는 히트박스는 판정하지 않습니다.
 - **Balance Sim, Validator, Combo 루트 패널, Feel recipe 는 예측 접촉**(각 히트박스의 첫 프레임에 적중)을 씁니다. 뷰포트의 실제 3D 판정(더미 위치,
   본에 붙은 칼날, 루트 모션)과 다를 수 있으며, Studio 쪽 숫자(재생, 인스펙터 배지, Lab 체크리스트, 링크 편집기 배지)는 현재 모션에 한해 3D 판정을 씁니다.
   인스펙터의 접촉 표시(`contact … · 3D hit test` / `predicted (3D: miss)`)로 어느 쪽인지 확인하세요.

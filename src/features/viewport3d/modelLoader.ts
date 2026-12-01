@@ -3,92 +3,22 @@
  * y=0, centred, glTF +Z forward kept) -> bone scan -> modelStore.setModel. Also unloading /
  * disposal, the rest pose used for "bind pose" playback and the "fit move to clip" action.
  */
-import {
-  type AnimationClip,
-  Box3,
-  Group,
-  type Material,
-  type Mesh,
-  type Object3D,
-  Quaternion,
-  type SkinnedMesh,
-  type Texture,
-  Vector3,
-} from 'three';
-import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { Material, Mesh, Object3D, SkinnedMesh, Texture } from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createId } from '../../lib/id';
 import { notify } from '../../lib/notify';
 import { selectActiveMove, useCombatStore } from '../../store/useCombatStore';
 import { applyTotalFrames, MAX_TOTAL_FRAMES } from '../../lib/frames';
-import {
-  clipDurationToFrames,
-  computeFitTransform,
-  getModelFileKind,
-  inspectGltfSource,
-  scanRig,
-  uniqueClipNames,
-} from './gltfImport';
+import { parseGltfBuffer } from '../../lib/motion/gltfLoader';
+import { buildRig, computeModelBounds, CUSTOM_RIG_NAME } from '../../lib/motion/rig';
+import { clipDurationToFrames, getModelFileKind, inspectGltfSource } from './gltfImport';
 import { clearCachedModel, loadCachedModel, saveCachedModel } from './modelPersistence';
 import { getMoveClip, type LoadedModel, useModelStore } from './modelStore';
 import { buildSampleGlb, SAMPLE_RIG_FILE_NAME } from './sampleRig';
 
-/** Name of the wrapper group CustomRig mounts (normalization lives on its child). */
-export const CUSTOM_RIG_NAME = 'custom-rig';
-
-// ----------------------------------------------------------------------------- rest pose
-
-interface RestPose {
-  nodes: Object3D[];
-  pos: Vector3[];
-  quat: Quaternion[];
-  scl: Vector3[];
-}
-
-const restPoses = new WeakMap<Object3D, RestPose>();
-
-function captureRestPose(root: Object3D): RestPose {
-  const rest: RestPose = { nodes: [], pos: [], quat: [], scl: [] };
-  root.traverse((o) => {
-    rest.nodes.push(o);
-    rest.pos.push(o.position.clone());
-    rest.quat.push(o.quaternion.clone());
-    rest.scl.push(o.scale.clone());
-  });
-  return rest;
-}
-
-/** Restores every node of an imported model to its transform at import time (bind / rest pose). */
-export function restoreRestPose(root: Object3D): void {
-  const rest = restPoses.get(root);
-  if (!rest) return;
-  rest.nodes.forEach((o, i) => {
-    o.position.copy(rest.pos[i]);
-    o.quaternion.copy(rest.quat[i]);
-    o.scale.copy(rest.scl[i]);
-  });
-}
-
-/**
- * Graph-only copy of an imported model (meshes share geometry/materials, never rendered) whose
- * rest pose is the original's import-time pose, so it can be posed independently of the live
- * model (e.g. sampling bone matrices at arbitrary frames for collision).
- */
-export function cloneWithRestPose(root: Object3D): Object3D {
-  const clone = root.clone(true);
-  const rest = restPoses.get(root);
-  if (rest) {
-    const nodes: Object3D[] = [];
-    clone.traverse((o) => void nodes.push(o));
-    nodes.forEach((o, i) => {
-      if (i >= rest.nodes.length) return;
-      o.position.copy(rest.pos[i]);
-      o.quaternion.copy(rest.quat[i]);
-      o.scale.copy(rest.scl[i]);
-    });
-  }
-  restPoses.set(clone, captureRestPose(clone));
-  return clone;
-}
+// Phase 5: the rest pose, bounds, fit and bone scan moved to lib/motion (shared with the headless motion reader).
+export { cloneWithRestPose, restoreRestPose } from '../../lib/motion/restPose';
+export { computeModelBounds, CUSTOM_RIG_NAME };
 
 // ----------------------------------------------------------------------------- bone lookup
 
@@ -133,13 +63,7 @@ export function disposeObject3D(root: Object3D): void {
 // ----------------------------------------------------------------------------- parse + normalize
 
 export function parseGltf(buffer: ArrayBuffer): Promise<GLTF> {
-  return new Promise((resolve, reject) => {
-    try {
-      new GLTFLoader().parse(buffer, '', resolve, (err) => reject(err));
-    } catch (err) {
-      reject(err);
-    }
-  });
+  return parseGltfBuffer(buffer).then((r) => r.gltf);
 }
 
 function errorMessage(err: unknown): string {
@@ -150,38 +74,10 @@ function errorMessage(err: unknown): string {
   return String(err);
 }
 
-/** World-space bounds of a (possibly skinned) hierarchy in its current pose. */
-export function computeModelBounds(root: Object3D): Box3 {
-  root.updateMatrixWorld(true);
-  root.traverse((o) => {
-    const s = o as SkinnedMesh;
-    if (s.isSkinnedMesh) {
-      s.skeleton.update();
-      s.computeBoundingBox();
-    }
-  });
-  return new Box3().setFromObject(root);
-}
-
 /** Wraps + normalizes a parsed glTF into a LoadedModel (does not touch the store). */
 export function buildLoadedModel(gltf: GLTF, fileName: string): LoadedModel {
-  const content = gltf.scene;
-  const box = computeModelBounds(content);
-  const fit = box.isEmpty()
-    ? { scale: 1, offset: [0, 0, 0] as [number, number, number] }
-    : computeFitTransform({ min: box.min.toArray(), max: box.max.toArray() });
-
-  const fitGroup = new Group();
-  fitGroup.name = 'custom-rig-fit';
-  fitGroup.scale.setScalar(fit.scale);
-  fitGroup.position.set(fit.offset[0], fit.offset[1], fit.offset[2]);
-  fitGroup.add(content);
-  const wrapper = new Group();
-  wrapper.name = CUSTOM_RIG_NAME;
-  wrapper.add(fitGroup);
-
-  const bones = scanRig(content);
-  content.traverse((o) => {
+  const rig = buildRig(gltf);
+  rig.scene.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
@@ -189,14 +85,7 @@ export function buildLoadedModel(gltf: GLTF, fileName: string): LoadedModel {
     // Bounds of skinned meshes are bind-pose bounds; animated limbs must not be culled.
     if ((o as SkinnedMesh).isSkinnedMesh) mesh.frustumCulled = false;
   });
-
-  const clips: AnimationClip[] = gltf.animations ?? [];
-  uniqueClipNames(clips.map((c) => c.name)).forEach((n, i) => {
-    clips[i].name = n;
-  });
-
-  restPoses.set(wrapper, captureRestPose(wrapper));
-  return { id: createId('model'), fileName, scene: wrapper, clips, bones, fitScale: fit.scale };
+  return { id: createId('model'), fileName, scene: rig.scene, clips: rig.clips, bones: rig.bones, fitScale: rig.fitScale };
 }
 
 // ----------------------------------------------------------------------------- store actions

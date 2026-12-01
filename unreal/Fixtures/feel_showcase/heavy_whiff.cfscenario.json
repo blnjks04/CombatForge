@@ -1,0 +1,14 @@
+{
+  "format": "combatforge.scenario.v1",
+  "name": "heavy_whiff",
+  "exportId": "cf1-98c5eac2b415b832",
+  "victim": {
+    "mode": "absent"
+  },
+  "contacts": "forced",
+  "steps": [
+    {
+      "moveId": "mv_fs_heavy"
+    }
+  ]
+}

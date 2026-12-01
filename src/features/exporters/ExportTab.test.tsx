@@ -19,6 +19,13 @@ describe('ExportTab', () => {
     expect(screen.queryByTestId('export-error-banner')).toBeNull();
   });
 
+  it('mounts the engine check next to the exporter', () => {
+    render(<ExportTab />);
+    const panel = screen.getByTestId('enginecheck-panel');
+    expect(screen.getByTestId('export-tab')).toContainElement(panel);
+    expect(screen.getByTestId('enginecheck-file')).toBeInTheDocument();
+  });
+
   it('switches target and file tabs', () => {
     render(<ExportTab />);
     fireEvent.click(screen.getByTestId('export-target-godot'));

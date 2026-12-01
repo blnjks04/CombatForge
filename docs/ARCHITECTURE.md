@@ -2,10 +2,13 @@
 
 > Sections 1–10 were written as the per-phase worker contracts (Phase 0–3) and are kept as history: the ownership
 > tables, ports and "frozen" notes no longer apply. Data rules, store rules, test ids and helpers in them are still valid
-> unless §11 (Phase 4, schema v3, the current reference) says otherwise.
+> unless §11 (Phase 4, schema v3) or §12 (Phase 5, the AI agent pipeline: MCP server, baseline, motion intake, Unreal
+> plugin, engine trace check, gate) says otherwise. §11 and §12 together are the current reference; §12's rule list
+> supersedes §11's.
 
 A local web tool for 3D action-game combat design: frame windows, hitboxes, combo graphs,
-balance simulation and engine export (UE5 / Unity / Godot 4).
+balance simulation and engine export (UE5 / Unity / Godot 4). Since Phase 5 an AI agent can drive the same code headless
+through an MCP server, and a GAS-based Unreal plugin runs the exported data with the studio's timing rules (§12).
 
 Stack: Vite 8 · React 19 · TypeScript 7 (strict, `noUnusedLocals/Parameters`) · Tailwind CSS v4 ·
 Zustand 5 + immer · three / @react-three/fiber 9 / @react-three/drei 10 · Recharts 3 ·
@@ -17,6 +20,8 @@ npx tsc --noEmit     # type check (whole project, single tsconfig.json)
 npm run build        # tsc + vite build
 npm test             # vitest run  (src/**/*.test.ts(x), jsdom)
 npm run test:e2e     # playwright (e2e/), builds + previews on :4173
+npm run mcp:build    # MCP server bundle → dist-mcp/server.mjs (§12.12)
+npm run mcp          # run it on stdio
 ```
 
 ## 1. File ownership
@@ -348,10 +353,12 @@ so manual previews (e.g. `scripts/screenshots.cjs` on 5306) must also pass `--by
 ## 11. Phase 4 (schema v3): hit-feel tuning — reference
 
 Goal: one person can tune 손맛 / 타격감 (startup, active, recovery, cancels, hitstop, hit reaction, feedback) quickly and
-*feel* the result in the tool. **Engine export / import of the v3 data is not done yet**: the exporters compile, keep
-their pre-v3 output and tests, and ignore every v3 field.
+*feel* the result in the tool. *Superseded by Phase 5 (§12.5, §12.6):* the UE5 export now also carries every v3 field,
+compiled into `CombatForgeData.cfue` (`combatforge.ue.v1`) for the CombatForge Unreal plugin; the pre-v3 UE5 files, and
+the Unity / Godot exports, are unchanged and still ignore v3 fields. Nothing is imported back from an engine except
+engine traces (§12.8).
 
-**Rules that still apply to every change**
+**Rules that still apply to every change** (Phase 4 list; §12 restates and extends it)
 1. **Absent v3 field = pre-v3 behaviour, bit-identical.** Old projects, the four original presets and every pre-v3 test
    keep their numbers; new behaviour only appears once the designer authors the new field (resolvers in §11.3 return the
    legacy values). Frozen by e.g. `duel/duelEngine.legacy.test.ts` (recorded bot-fight hashes), the simulator and
@@ -700,3 +707,759 @@ ends 6 + (30 − 8) = 28, victim acts 29 → **on hit +1**; block 8 + 10 + 1 = 1
 first hitbox starts on frame 16. F = 8 (tick 0), c = max(14, 9) = 14 → target starts at tick 6 + (14 − 8) = 12, connects at
 12 + 16 = **28**; victim first actionable tick 8 + 20 + 1 = **29**. gap = 28 − 29 + 1 = 0 → `true_combo`. Target startup 17
 → gap 1 → `GAP 1f`. Guarded: victim acts at 8 + 10 + 1 = 19.
+
+## 12. Phase 5: AI agent pipeline — reference
+
+Goal (`docs/intent/ai-agent-pipeline.md`): an AI agent with no screen takes a short brief ("greatsword, heavy, 3 hits, last
+one knocks down") and optionally a motion (GLB), drives the studio through an MCP server, and repeats on its own until
+(1) the result sits inside the **baseline** target ranges of its weapon class, (2) the **validator** and the **Lab feel
+checklist** report nothing, and (3) the **engine traces** recorded by the CombatForge Unreal plugin equal the studio's
+prediction, both in timing and in where the hits land. Only then does a person play it; their feedback in words becomes intensity / tempo changes. The web UI stays
+the person's view of the same numbers. Out of scope: making motions, VFX / sound assets (only paths and timing),
+multiplayer, any runtime other than GAS.
+
+The agent's step-by-step walk-through is `docs/AI_PIPELINE.md` (not repeated here). The working contract the phase was
+built from, `docs/phase5-contract.md`, is history; where it and this section differ, this section is right. Its
+geometry conventions (§4.2, G1–G13) are restated in §12.7 as the definition.
+
+**Guaranteed vs implemented.** A statement in this section followed by a test name is pinned by that test; everything
+else describes the code as it is and may change without a test failing.
+
+**Rules that still apply to every change** (§11's list, updated)
+1. **An absent field = the previous behaviour, bit-identical.** Phase 5 adds only optional project data
+   (`CombatProject.baseline`, `ClipBinding.rootMotionBone`, §12.10); `PROJECT_SCHEMA_VERSION` stays 3. Pinned by
+   `lib/baseline/persistence.test.ts`, `lib/motion/clipBindingIO.test.ts`, `viewport3d/motionIntake.crosscheck.test.ts`,
+   `src/test/ue5Data.test.ts` (pre-v3 UE5 files unchanged; an export without `rootMotionBone` keeps its `exportId`) and
+   every Phase 4 legacy test.
+2. Every existing `data-testid` stays (§11.8, §12.11).
+3. **No new npm dependencies, with two exceptions added for the MCP server: `@modelcontextprotocol/sdk` (^1.32) and
+   `zod` (^4).** No dummy controls; feature components take no props.
+4. UI language: English labels, Korean help text / tooltips / toasts.
+5. **Same numbers everywhere.** An MCP tool calls the shared lib or feature engine the UI calls (§11.3); it never
+   re-implements a rule. If the function is tangled with React / the store, extract the pure part and make both sides
+   call it (`botSeedFor` in `duel/duelBot.ts` and `hitstopCost` in `simulator/simFeel.ts` were extracted this way). The
+   gate (`runGate`) is called by both `pipeline_gate` and the Lab Baseline tab. MCP edits reproduce store edits
+   (`src/mcp/editRules.test.ts` runs both and compares).
+6. **Headless code loads in Node without a DOM.** `src/mcp/**`, `src/lib/{baseline,motion,engineTrace,pipeline}` and
+   whatever they import must not touch `window` / `document` at import time; their tests start with
+   `// @vitest-environment node` (`src/test/setup.ts` guards its `window` use; `src/test/nodeEnv.test.ts`).
+7. **Plugin source and its copy move together.** After any change under `unreal/CombatForge`, run
+   `node unreal/tools/sync-plugin-bundle.mjs` (`src/test/ue5PluginBundle.test.ts` fails until you do). After changing
+   the Feel Showcase preset, the compiler (`ueData.ts`) or the plugin clock, regenerate the golden traces (§12.12).
+8. **Engine comparisons are exact.** Engine vs studio tolerance is 0 ticks unless a caller asks otherwise, and contact
+   frames must be equal (G9 accepts one frame only on a hitbox within 1 mm of the other outcome). A timing or placement
+   mismatch is a plugin / export / convention defect, never a reason to edit the move data. Only a hit that both sides
+   agree does not land (`misses`) is a data problem.
+
+### 12.1 Pieces and where they live
+
+| Piece | Where | What |
+|---|---|---|
+| MCP server | `src/mcp/server.ts`, `session.ts`, `instructions.ts`, `toolkit.ts`, `tools/*.ts`; helpers `analysis.ts`, `editRules.ts`, `moveEdit.ts`, `sanitize.ts`, `lookup.ts`, `fieldDocs.ts` | stdio MCP server over one in-memory project; 46 tools (§12.2). Built to `dist-mcp/server.mjs` by `vite.mcp.config.ts`; registered in `.mcp.json` as `combatforge`. |
+| Baseline | `src/lib/baseline/` (`defaultTable`, `adjust`, `roles`, `profiles`, `evaluate`, `plan`, `reference`, `sanitize`, `edit`); tools `tools/baseline.ts`; UI `features/lab/BaselineSection.tsx` | Target ranges per weight class and role, evaluation, plan, reference import (§12.3). |
+| Motion intake | `src/lib/motion/` (`gltfLoader`, `rig`, `restPose`, `motionAsset`, `inPlace`, `rootMotionFit`, `tipPath`, `swing`, `applyClip`); tools `tools/motion.ts`; UI `features/inspector/ExtractRootMotion.tsx` | Read a GLB headless, extract root motion, propose phase windows, fit a move to a clip (§12.4). |
+| Compiled UE data | `src/features/exporters/ueData.ts`, `exportUE5Compiled.ts`, `exportersCore.ts`, `uePluginBundle.ts` (generated), `ueDamage.ts` / `ueGeometry.ts` (writers of the damage and geometry test fixtures); tools `tools/unreal.ts` | `combatforge.ue.v1` + `exportId`, scenario files, the plugin source inside the UE5 export (§12.5). |
+| Unreal plugin | `unreal/CombatForge/` (+ `unreal/README.md`), `unreal/HostProject/`, `unreal/Fixtures/`, `unreal/tools/sync-plugin-bundle.mjs` | GAS-based runtime that runs the compiled data on a 60 Hz clock and records traces (§12.6). |
+| Engine trace check | `src/lib/engineTrace/` (`schema`, `parse`, `predict`, `scenario`, `geometry`, `compare`, + `README.md`, `fixtures/`); tools `tools/trace.ts`; UI `features/enginecheck/EngineCheckPanel.tsx` (Export tab) | Trace / scenario formats, predicted trace, geometric contact prediction (G1–G13), comparator (§12.7, §12.8). |
+| Gate | `src/lib/pipeline/` (`gate`, `actions`, `engine`, `types`); tools `tools/pipeline.ts`; UI `features/lab/GateSection.tsx` | One "is it done?" verdict and the next actions (§12.9). |
+| Live end-to-end run | `scripts/pipeline-e2e.mjs` | The whole pipeline over MCP, as an agent plays it, with or without Unreal (§12.12). |
+
+### 12.2 MCP server, tool contract, session
+
+**Server** (`server.ts`). `main()` redirects `console.log / info / debug` to stderr (stdout carries only the protocol),
+creates a session from the `blank_project` preset and serves every tool of `collectTools()` over stdio
+(`SERVER_NAME = 'combatforge'`, `SERVER_VERSION = '1.0.0'`, `instructions` = `SERVER_INSTRUCTIONS`, the agent's short
+manual). A result goes out as compact JSON text plus `structuredContent` (a non-object result is wrapped as
+`{result}`; non-finite numbers become `null`). A `ToolError(code, message, details?)` becomes an MCP tool error
+`{error: {code, message, details?}}`; anything else thrown is `internal` and logged to stderr. Codes in use:
+`not_found`, `invalid_argument`, `out_of_range`, `conflict`, `no_project`, `no_path`, `io_error`, `internal`.
+Relative paths resolve against the server's working directory (`ctx.resolvePath`). `readOnly` becomes the MCP
+`readOnlyHint`.
+
+**Tool contract** (`toolkit.ts`). A module exports `tools: ToolModule` built with `defineTool({name, title, description,
+input, readOnly?, handler})`; `input` is a zod raw shape with `.describe()` on every field; the handler returns plain
+JSON. Tool modules import `defineTool`, `ToolError`, zod and shared libs only — never the MCP SDK, the server, React or
+anything needing a DOM at import time (Node APIs inside handlers are fine). `tools/index.ts` `TOOL_MODULES` lists the
+modules; `collectTools()` refuses to start on a duplicate name (naming both modules) or a name that does not match
+`^[a-z][a-z0-9]*(_[a-z0-9]+)+$`. Conventions: frames / ticks are 60 Hz integers unless a field name says otherwise
+(`...Sec`, `...Meters`, `...Deg`, `...Pct`); results lead with the numbers an agent decides on and avoid per-tick arrays
+unless `verbose`; mutating tools return `revision`, created ids and `adjustments` (what the sanitizer clamped, dropped or
+renamed). Whatever a tool writes survives `normalizeProject` unchanged (`sanitize.ts` diffs request vs stored value).
+Contacts are predicted (`predictContacts`: the first frame of each hitbox; no hitbox → the first active frame) in every
+tool except `duel_run` (3D hit tests), `geometry` scenarios (`trace_*` and the placement part of `pipeline_gate` use the
+geometric prediction of §12.7) and the engine itself (`ue_run_scenario`).
+
+**Session** (`session.ts`, `McpStudioSession implements StudioSession`). One `CombatProject` in memory, deep-frozen;
+it is not `useCombatStore` (the store is a browser singleton with autosave, toasts and wall-clock coalescing).
+`mutate(label, recipe)` = one immer edit = one undo step; a recipe that changes nothing records no step and keeps the
+revision; a recipe that throws leaves the project untouched. `load(project, path)` replaces the project and clears the
+history. `undo` / `redo` move whole tool calls. `revision` increases on every change (mutate, load, undo, redo);
+`dirty` = changed since load / save; history depth `HISTORY_LIMIT` (200). `serialize()` is byte-for-byte the web app's
+Save; `McpStudioSession.parse(text)` is `parseProjectJSON` (v1 / v2 → v3 migration) and refuses a project with no
+weapon. The store's editing rules (id creation, cleaning links / routes on delete, refusing to delete the last weapon /
+enemy) are mirrored in `editRules.ts`, pinned by `editRules.test.ts`.
+
+**Tools** (from `src/mcp/tools/*.ts`; RO = `readOnly`):
+
+| Tool | Module | What it does |
+|---|---|---|
+| `project_new` | project | Replace the session with a preset (`preset`, default `blank_project`); clears history. Returns the summary. |
+| `project_open` | project | Load a `.combatforge.json` (`path`), migrating v1 / v2; returns `migratedFrom`, warnings, summary. |
+| `project_save` | project | Write the project exactly as the web Save does (`path`, default the opened / last saved path). |
+| `project_summary` (RO) | project | Ids and one digest row per move (startup, phases, hitstop, reaction, advantage, hit confirm, real ticks, links), routes, enemies. |
+| `project_get` (RO) | project | Stored JSON of one move / weapon / enemy / settings. |
+| `project_history` | project | Undo / redo whole tool calls, or list the step labels. |
+| `weapon_edit` | edit | Create / update / duplicate / delete a weapon (`emptyMoves` on create). |
+| `move_create` | edit | Add a move with any fields (template = the UI's "add move"), or duplicate one; sanitized; returns `moveId`, `digest`. |
+| `move_update` | edit | Patch a move (v3 objects merge, `null` removes), `items` add / update / remove list entries by id. |
+| `move_delete` | edit | Delete a move; links to it and route entries are removed. |
+| `move_link` | edit | Add / update / remove a combo link; returns its classification (`true_combo`, `link_gap`, ...). |
+| `route_edit` | edit | Create / update / delete a combo route; returns the route analysis. |
+| `enemy_edit` | edit | Create / update / duplicate / delete an enemy, `patternOps` on its attack patterns. |
+| `project_update` | edit | Player stats + guard, `feelOptions`, `playerHurtboxes`. |
+| `move_retime` | frames | Frame-safe ripple edits: `resize_phase`, `set_phase_length`, `insert_frames`, `remove_frames`, `set_total_frames`. |
+| `move_batch` | frames | Lab batch edit (`lib/batchEdit`) over a filter, one undo step, `dryRun`. |
+| `move_recipe` | frames | Apply a feel recipe (`moveIds`, `recipe`, `intensity` 0.5–1.5) as one undo step, `dryRun`. |
+| `analyze_move` (RO) | analyze | Every inspector / timeline number of a move (phases, damage, hitstop, advantage, hit confirm, real time, tick-rate risk, contacts, cue firings). |
+| `analyze_link` (RO) | analyze | `classifyLink` of one link (ticks, gap, kind). |
+| `analyze_route` (RO) | analyze | The combo route panel for a route or an ad-hoc chain. |
+| `sim_run` (RO) | sim | Balance Sim: legacy and real DPS / TTK, `hitstopCost`, dodge safety, route feel, optional per-move efficiency. |
+| `duel_run` (RO) | duel | N seeded Duel fights (1 : 1–3) with the autoplay bot; aggregates, `perFight` with `verbose`. |
+| `validate_project` (RO) | validate | The Export tab validator, filterable, counts always complete. |
+| `validate_checklist` (RO) | validate | The Lab feel checklist for a move / weapon / everything; `fixes` as data. |
+| `baseline_list_profiles` (RO) | baseline | Built-in and stored profiles, per-weapon assignment, adjustments, roles. |
+| `baseline_get_targets` (RO) | baseline | Effective target ranges of a weapon / profile after inheritance and the knobs. |
+| `baseline_plan` (RO) | baseline | Target sheet per hit for `{hits, ending}`: roles, recipe + intensity, ranges, suggested values, link tick budgets. |
+| `baseline_evaluate_move` (RO) | baseline | One move against its role: verdict, failing metrics with `delta` / `fix` / `fields`, missing, passed. |
+| `baseline_evaluate_route` (RO) | baseline | Route metrics plus every step against its role. |
+| `baseline_evaluate_weapon` (RO) | baseline | Scorecard of every move and route of a weapon. |
+| `baseline_assign` | baseline | Store a weapon's profile / intensity / tempo (`adjustments`: ids, words or a person's phrase such as "더 묵직하게") and explicit move roles. |
+| `baseline_import_reference` | baseline | Build a `reference` profile from measured values (`path` or `data`), optionally assign it. |
+| `baseline_remove_profile` | baseline | Delete a stored profile; assigned weapons fall back to their class default. |
+| `ue_export_files` | unreal | Write the export of one engine (`ue5` / `unity` / `godot`) into a folder; returns `exportId` for ue5. |
+| `ue_write_data` | unreal | Write `CombatForgeData.cfue` (to the file a running editor watches); returns `exportId`, `unchanged`. |
+| `ue_install_plugin` | unreal | Copy / update the plugin source into `<project>/Plugins/CombatForge`, enable it, write the data, set Data File Path. |
+| `ue_run_scenario` | unreal | Run a scenario (`scenarioPath`, `scenario`, or `routeId` = forced contacts, hit dummy) through `UnrealEditor-Cmd -run=CombatForgeScenario` headless on the session data compiled now, and compare the trace; a geometry run whose link needed a hit that did not land returns `chainBroken: true` with the partial trace. |
+| `trace_compare` (RO) | trace | Compare a `.cftrace.jsonl` with the studio: rules verdict, contacts verdict (geometry scenarios: against the geometric prediction, with distances), findings, failed checks. |
+| `trace_predict` | trace | Write / return the trace the studio predicts for a scenario (geometry scenarios: under the geometric contacts, with `geometry`). |
+| `trace_scenario_from_route` | trace | Build a scenario from a route or move list (`victim`, `contacts`, `distanceMeters`, `lateralMeters`, `enemyId`, `outPath`), validate it, show the predicted steps and, for `geometry`, where each hitbox lands. |
+| `trace_validate_scenario` (RO) | trace | Check a scenario against the format and the project. |
+| `motion_inspect` (RO) | motion | Skeleton and clips of a GLB (`frames` at 60 Hz, `fitScale`, `tipBone`). |
+| `motion_analyze_clip` (RO) | motion | Root motion fit + swing proposals with evidence for one clip. |
+| `motion_apply_clip` | motion | Fit a move to a clip in one undo step (length, `clipBinding`, root motion, optionally the swing's windows). |
+| `pipeline_gate` (RO) | pipeline | The three criteria (engine: timing and placement per unit, `requirePlacement`), `done` / `readyForPerson`, next actions (§12.9). |
+| `pipeline_apply_plan` | pipeline | Write `baseline_plan`'s values (`parts`: `weight`, `timing`) onto a route's attacks, one undo step. |
+
+### 12.3 Baseline (`src/lib/baseline`)
+
+**Classes and profiles.** Weight classes `light | medium | heavy`; built-in profiles `default_light`, `default_medium`,
+`default_heavy` (`DEFAULT_PROFILE_IDS`), never stored. Default class by category (`CATEGORY_CLASS`): `twin_daggers` →
+light; `katana`, `straight_sword`, `spear`, `custom` → medium; `greatsword` → heavy. The table and the reasoning behind
+every range are in `defaultTable.ts` (60 Hz frames, meters, authored cue intensity). Stored profiles
+(`project.baseline.profiles`) are `custom` or `reference`; a stored profile that `inherits` a class takes every metric it
+does not define from that class, per role and metric; without `inherits` an undefined metric is not checked.
+`resolveBaseline(project, weapon, override?)` → the profile actually used (an unknown id falls back to the class
+default and reports `fallbackFrom`), its tuning, and the inherited + tuned ranges.
+
+**Roles** (`BASELINE_ROLES`): `opener`, `followup`, `heavy`, `launcher`, `finisher`, `multi`. `inferMoveRole` takes the
+first rule that applies: explicit (`project.baseline.moveRoles`) → movement (cannot hit: no role) → name (launch /
+rising / uppercut / 띄우… → launcher; finish / ender / breaker / 마무리… → finisher; the checklist's heavy words → heavy)
+→ ≥ 2 predicted contacts → multi → position among the attacks of the weapon's routes with ≥ 2 attacks (first opener,
+middle followup, last finisher; most votes wins) → damage vs the weapon's median (≥ 1.4× heavy, ≤ 0.8× opener, else
+followup). Recipe per role (`ROLE_RECIPE`): opener light, followup medium, heavy, launcher, finisher, multi; recipe
+intensity per class (`CLASS_RECIPE_INTENSITY`): light 0.75, medium 1, heavy 1.25.
+
+**Metrics** (`evaluate.ts`; values from the shared libs with predicted contacts, i.e. the inspector / route panel /
+validator numbers). Per move: `startup` (first predicted contact frame), `active` (phase length; max × contacts),
+`recovery`, `total`, `hitstopAttacker` / `hitstopVictim` (`resolveHitstop` incl. `hitstopScale`), `hitstopSplit`
+(victim − attacker), `hitstun` / `blockstun` (`resolveHitReaction`), `advantageOnHit` (after the earliest cancel;
+outright for launcher / finisher), `advantageOnBlock` (end of move), `hitConfirm` (`hitOnlyWindowTicks`; n/a without an
+on_hit follow-up), `knockback`, `reactionType`, `realTicks` (`computeRealTime`), `hitShake`, `cueSwing`, `cueImpact`,
+`cueShake`, `cueAccent`. Per route: `links` (every attack → attack link a TRUE COMBO), `hitstopRise`, `hitstopPeak`,
+`damageRise`, `reactionPeak`, `ticksPerAttack`. Status per metric: `pass`, `fail` (with `delta` = what to add, `fix`,
+`fields`), `missing` (the v3 data the metric needs is not authored — advantage is never invented), `n/a`. Verdict:
+`fail` if any metric fails, else `incomplete` if any is missing, else `pass`; a move that cannot hit is `n/a`. A route's
+`overall` = route metrics AND steps; `verdict` = route metrics only.
+
+**Intensity / tempo** (`adjust.ts`, both 0.5..1.5, 1 = as tabled). Intensity multiplies the hitstop (attacker, victim,
+split max), hit shake, knockback and camera-shake ranges; light-string roles (opener, followup, multi) keep hitstop ≤
+`LIGHT_STRING_HITSTOP_CAP` (12). Tempo divides startup, recovery, total, hitstun, blockstun; real-time ranges follow
+both. Active, advantage and hit confirm do not move. Bounds round outward. Named adjustments (`BASELINE_ADJUSTMENTS`,
+English and Korean words): `heavier` (+0.25 / −0.1), `lighter` (−0.25 / +0.1), `snappier` (0 / +0.2), `slower`
+(0 / −0.2), `more_impact` (+0.25 / 0), `less_impact` (−0.25 / 0), applied in order and clamped; unknown words are an
+error. `findAdjustment` matches an id or a word case-insensitively, and failing that, strips what a person wraps around
+the word: leading degree words (더, 좀, 조금, 약간, 훨씬, 많이, 살짝, a bit, a little, a lot, slightly, much, even, way,
+somewhat), a request ending (해줘, 해 주세요, 해 주라, 하게 해줘, please, plz) and punctuation. "더 묵직하게" is still one
+`heavier` step; "more" is not stripped (`more impact` is a word of its own).
+
+**Plan** (`plan.ts`, `planBaseline`). Roles for n hits: 1 hit → heavy (launch → launcher, flinch → opener); n ≥ 2 →
+opener, followup…, then launcher (launch) / followup (flinch) / finisher (otherwise, default knockdown). Suggested
+values: frame data mid-range; hit feel from the role's recipe × class recipe intensity × profile intensity, clamped into
+range; hitstop made to escalate along the string; hitstun is the recipe's table value.
+
+**Reference import** (`reference.ts`, format `combatforge.baseline.reference.v1`): `{name, game?, unit: frames | seconds,
+fps?, inherits?, toleranceFrames? (2), tolerancePct? (15), moves: [{role, startup?, active?, recovery?, total?, hitstop? |
+hitstopAttacker? / hitstopVictim?, hitstun?, blockstun?, advantageOnHit?, advantageOnBlock?, realDuration?,
+knockbackMeters?, reaction?}]}`. Times → 60 Hz frames (seconds × 60; frames × 60 / fps). Range per role and metric =
+[min − tol, max + tol] over that role's moves, tol = max(toleranceFrames, |v| × pct). No game's data ships with the repo.
+
+**Storage.** `project.baseline?: {profiles?, weapons?: Record<weaponId, {profileId?, intensity?, tempo?}>, moveRoles?:
+Record<moveId, role>}`, sanitized by `normBaseline` (called from `lib/projectIO`). Edits (`edit.ts`: `setWeaponBaseline`,
+`setMoveRole`, `upsertProfile`, `removeProfile`, `pruneBaseline`) prune what they leave empty, so "nothing assigned" is
+the absent field. Store actions (undoable): `setBaselineWeapon`, `setBaselineMoveRole`, `upsertBaselineProfile`,
+`removeBaselineProfile`, `clearBaseline`. Pinned: `baseline.test.ts` (each recipe at its class intensity lands inside
+its role's ranges; the Feel Showcase passes the medium table), `persistence.test.ts`, `reference.test.ts`.
+
+### 12.4 Motion intake (`src/lib/motion`)
+
+- `gltfLoader.ts` configures the one GLTFLoader used by the viewport and by Node. Headless mode never decodes textures
+  and gives Draco-compressed primitives an empty geometry (`dracoSkipped`); skeleton and clips do not depend on mesh
+  data. EXT_meshopt_compression is decoded in both modes.
+- `rig.ts` `buildRig` (shared with `viewport3d/modelLoader`): fit to ~1.8 m, feet on y = 0, bone scan and name
+  de-duplication, clip names. Every meter in `motion_*` results is in this fitted space, as in the viewport.
+- `inPlace.ts`: the one definition of a bone's horizontal root delta (offset + yaw about +Y) used by extraction, by
+  the viewport's in-place playback, by the collision sampler and by the tip-speed probe.
+- `rootMotionFit.ts` `fitRootMotion`: greedy piecewise fit of studio `RootMotionSegment[]` to the sampled root path
+  within a position / yaw tolerance; every segment lands exactly on its sampled end point; `fitError` is measured on
+  the rounded result.
+- `motionAsset.ts`: `readMotionAsset(bytes)`, `describeMotionAsset`, `extractClipRootMotion` (root bone, else hips when
+  the root is static; `inPlace` with a reason when the clip does not travel), `analyzeClip` (extraction + tip path +
+  swing), `fitMoveToClip`.
+- `tipPath.ts`: weapon-tip path and speed on the 60 Hz grid; the same function behind the timeline's tip-speed graph
+  (`viewport3d/motionProbes`).
+- `swing.ts` `analyzeSwing`: per swing a **proposal** with evidence (peak frame / speed, threshold, wind-up end, cutting
+  frames ≥ `cutFraction` × peak, startup / recovery windows, arc, reach, direction shares, suggested `motionType`).
+- `applyClip.ts` `applyClipToMove` (pure): `totalFrames` = frames that play the clip once from
+  `clipBinding.startTimeSec` with the move's anim speed (via `retimeFromSnapshot`); `clipBinding = {clipName,
+  startTimeSec?, rootMotionBone?}`; optionally the extracted root motion (replaces `move.rootMotion` and sets
+  `rootMotionBone`; an in-place clip keeps authored root motion and clears it) and the swing's startup / active /
+  recovery windows (hitboxes mapped linearly from the old active span). Damage, links, cues and other windows are not
+  touched beyond clamping.
+- **`ClipBinding.rootMotionBone`**: when set, the viewport plays the clip in place along that bone, so the travel is
+  shown once (by `move.rootMotion`); in Unreal the montage becomes a root-motion montage that plays in place. Absent =
+  the clip plays as authored, bit-identical (`motionIntake.crosscheck.test.ts`, which also pins that the browser loader
+  and the headless reader see the same rig and tip speeds).
+- Inspector: the Root Motion section's **extract from clip** button (`btn-extract-rootmotion`,
+  `extractRootMotionFromLoadedClip`) extracts the root motion of the move's clip of the loaded GLB (the binding's clip,
+  else the toolbar clip, which then becomes the binding) without changing the move's length; one undo step; an
+  in-place clip writes nothing and toasts. The fit error shows in `rootmotion-extract-fit`.
+
+### 12.5 Compiled UE data (`combatforge.ue.v1`) and `exportId`
+
+`ueData.ts` `compileUEData(project, opts?)` builds ONE JSON document in which every number the plugin needs has already
+been resolved by the studio's resolvers (`resolveHitstop`, `resolveHitReaction`, `getLinkWindow`, `resolveInputBuffer`,
+`predictContacts`, `getWhiffFrame`, `getCueDelay`, ...). The plugin never re-derives a default: an absent v3 field
+reaches Unreal as the legacy value its resolver returns (pinned by `ue5Data.test.ts`, "legacy presets"). Units:
+60 Hz integer frames / ticks; UE centimeters in the character's root space (X forward, Y right, Z up; field names end
+in `Cm`); FRotator degrees; `...Sec`, `...Deg`, `...Pct`.
+
+Top level: `format`, `exportId`, `generator`, `projectName`, `tickRate` (60), `units`, `feel` (scales + `authored`),
+`duelKnockdownGetupFrames` (`DUEL_KNOCKDOWN_GETUP_FRAMES` = 24), `player` (stats, guard, hurtboxes), `weapons` (`moveIds`,
+`rootMoveIds`, `routes`), `moves`, `enemies`. Per move (`UEMove`): ids / row / tag / montage path, `totalFrames`,
+`windows` (with `condition`), `hitboxes` (UE volume + `damage` / `poise` before the victim's defense, for display: the plugin applies the studio's damage itself, §12.6), `contacts`
+(= `predictContacts`, sorted by frame), `whiffFrame`, `hitstop` (base and scaled `attackerTicks` / `victimTicks`, mode,
+`slowScale`, shakes in cm), `reaction` (or null), `cues` (in `buildFeelTimeline` order, with `trigger`, `frame`,
+`delayFrames`, `hitboxId`, `canFire`, `durationTicks`, `effectiveTimeScale`, `feelScale`), `links` (with `windows` per hit
+state = `getLinkWindow` result or `{blocked}`), `inputBufferFrames`, `charge`, `targeting`, `hurtboxWindows` +
+`hurtboxScaleByFrame`, `rootMotion` + `rootMotionByFrame`, `animSpeed` + `montageTimeByFrame`, `clipBinding` (with
+`rootMotionBone` only when set), `frameData` (`contactFrame`, `onHit`, `onBlock`). Field meanings: the types in
+`ueData.ts`.
+
+**`exportId`** = `cf1-` + 16 hex digits: 64-bit FNV-1a (`fnv1a64`) over the canonical JSON of the document without
+the `exportId` field. `computeExportId(project, opts?)` equals `compileUEData(...).exportId`; equal projects give equal
+ids, any compiled number changes it, a weapon-scoped export (`weaponIds`) has its own id (`ue5Data.test.ts`). The data
+file carries it, the plugin copies it into every trace header, the comparator and the gate use it to detect stale data.
+`generateUEDataFile` writes the file text (`UE_DATA_FILENAME` = `CombatForgeData.cfue`).
+
+**UE5 export** (`generateExport('ue5', ...)`): the pre-v3 files (`exportUE5`, unchanged, same order), then
+`exportUE5Compiled`: `CombatForgeData.cfue`, `Scenarios/<route>.cfscenario.json` (one per combo route the studio can
+play: forced contacts, hit dummy, so they check the timing only; a placement run needs a `geometry` scenario from
+`trace_scenario_from_route`; unplayable routes left out) and `Plugins/CombatForge/**` (the plugin source from
+`uePluginBundle.ts`, generated by `unreal/tools/sync-plugin-bundle.mjs`). The Export tab calls `generateExportWith`
+(`exportersCore.ts`) and loads the plugin bundle as a separate chunk only when the UE5 target is shown; `generateExport`
+and the MCP tools pass `UE_PLUGIN_FILES` synchronously. The UE5 import guide (`importGuides.ts`) gained the plugin steps.
+Unity and Godot exports are unchanged (pre-v3).
+
+### 12.6 The Unreal plugin (`unreal/CombatForge`)
+
+Runtime module `CombatForge` + editor module `CombatForgeEditor`; depends on GameplayAbilities. Static and
+project-agnostic (no generated C++). Targets UE 5.3+; built and run only on 5.7 (§12.13). Class table, presentation
+switches, build and run commands: `unreal/README.md`.
+
+- **Data.** Project Settings › Plugins › CombatForge (`UCombatForgeSettings`): `DataFilePath` (relative to the
+  project; wins when the file exists), else `DataAsset` (a `.cfue` imported as `UCombatForgeDataAsset` by
+  `UCombatForgeDataFactory`, with reimport). `bHotReload` (default true, polled every `HotReloadPollSeconds` 0.5) reloads
+  a changed file **between moves, never under a running execution**; console `CombatForge.Reload` forces it. A
+  `tickRate` other than 60 is refused.
+- **Clock.** `FCFCombatSim` (plain C++, deterministic) implements §11.2 and the hand-over rules of §12.7: contact tick,
+  freeze / slow hitstop, multi-hit max, victim stop / stun / actionable, conditions and hit state, cue triggers and
+  delays, slow-mo, link hand-over with carried stops. `UCombatForgeSubsystem` (world subsystem) steps it at a fixed
+  60 Hz from real time (accumulator, at most `MaxStepsPerFrame` = 4 per engine frame; the rest of a long hitch is
+  dropped), mirrors slow-mo into global time dilation (`bApplySlowMoToWorld`), hot-reloads, records traces and owns the
+  console commands. **The montage follows the clock**: `UCombatForgeComponent` pauses the montage and sets its position
+  from the clock every tick (`montageTimeByFrame`).
+- **GAS layer.** `UCFGameplayAbility_Move` is activated by the gameplay event `Combat.Event.StartMove` (payload
+  `UCFMoveRequest`) or with a `MoveId`, pays stamina through a SetByCaller GE and ends with the chain.
+  `UCFAttributeSet`: Health, Poise, Stamina (+ Max), `AttackPower` (percent, default 100) and `Defense`, filled from the
+  data (enemy `defense`, `player.attackPower`). `UCFGameplayEffect_Hit` / `UCFGameplayEffect_Stamina` are instant, with
+  positive SetByCaller magnitudes `Combat.Data.Damage`, `Combat.Data.Poise`, `Combat.Data.StaminaCost`,
+  `Combat.Data.GuardStamina`. The component sets loose tags (`Combat.State.*`, `Combat.HitState.*`, `Combat.Window.*`
+  while the window's condition holds), applies the hit GE on contact, executes `GameplayCue.CombatForge.*` for cues,
+  takes input through `PressInput` (input buffer) and `SetGuarding` / `SetChargeHeld`. `ACFTrainingFighter` = a
+  character with ASC + attributes + component (`FighterId`, `Kind`, `EnemyId`; `TriggerMove(moveId)`).
+  `CombatForgeTags` = native tags with the pre-v3 export's names.
+- **Damage = the studio's numbers** (`computeHitDamage` / `computeHitPoise` with the Duel's rules). SetByCaller
+  `Combat.Data.Damage` = the move's base damage × the hitbox's damage multiplier × charge × weak point (the data's hitbox
+  `damage` already includes the player's attack power and is for display); the hit GE's execution `UCFDamageExecution`
+  then does Health −= damage × source `AttackPower` / 100 × 100 / (100 + target `Defense`) (SetByCaller
+  `Combat.Data.AttackPower` stands in for a source without the attribute set) and Poise −= poise (hitbox poise × charge,
+  no attack power / defense). Weak point: with geometry contacts the overlapped hurtbox with the highest
+  `damageMultiplier` multiplies the damage, not the poise. Poise 0 = poise break: tag `Combat.State.PoiseBroken`,
+  `OnPoiseBroken`, no poise damage for 100 ticks, then a refill and `OnPoiseRecovered` (the stagger itself is left to
+  the game: no enemy AI). Regeneration: enemy `poiseRegenPerSec` from 60 ticks after the last poise damage, not while
+  broken; player `staminaRegenPerSec` from round(`staminaRegenDelaySec` × 60) ticks after the last spend (move cost,
+  guard, charge). A held charge drains `charge.staminaPerSec` and is released on empty stamina. Chip = the studio damage
+  × `chipDamagePct`; guard stamina × (1 − stability) through `GuardStaminaEffectClass`. A guarding Enemy / Dummy gets
+  the Duel's training guard (no health damage, the hit's poise damage). Switches / replacements on the component:
+  `HitEffectClass`, `GuardStaminaEffectClass`, `bApplyWeakPoints`, `bApplyPoiseBreak`, `bApplyRegeneration`,
+  `bApplyChargeStamina`; Settings › Duel Guard. Pinned by the commandlet's `-DamageTest` (against
+  `unreal/Fixtures/feel_showcase/damage.cfdamage.json`, format `combatforge.damage.v1`, written by `ueDamage.ts` from the
+  studio's functions and kept equal to them by `src/test/ue5Data.test.ts`).
+- **Presentation defaults** (each switchable on the component — `bApplyKnockback`, `bApplyHitShake`, `bApplyHitFlash`,
+  `bApplyLinkBlend`, `bApplyTargeting`, `bApplyChargeScale`, `bApplyRootMotion`, `bApplyHitEffects` — or in the
+  settings — `CameraModifierClass`, `bApplyRumble`, `bDuelGuard`): knockback / launch, hit shake, hit flash (material
+  parameters `CF_HitFlash` / `CF_HitFlashColor` plus an engine overlay material), reaction tags `Combat.Reaction.*` +
+  `Combat.Event.Reaction` + `OnReactionStarted`, camera shake / FOV kick / screen flash (`UCFCameraModifier`), rumble,
+  link blend over `blendFrames`, charge scaling, targeting / warp toward the nearest opponent at the move start (a
+  linked move starts where the previous one stood on the frame before the link and keeps its facing; `bLockOnAtLink`,
+  default off, turns a linked move without targeting to the opponent, as the geometry runner does), Duel-style guard
+  (front 100°, `startupFrames`, stability, guard break = 60-tick stagger). The per-tick presentation equals `buildFeelTimeline` (`src/test/ue5Presentation.test.ts` against
+  `unreal/Fixtures/feel_showcase/presentation.cfpresent.jsonl`).
+- **Montage step** (editor, optional). `Content/Python/combatforge_montages.py`: `combatforge_montages.run(<.cfue>)`
+  stamps display-only notifies (`UCFAnimNotifyState_Window`, `UCFAnimNotifyState_Hitbox`, `UCFAnimNotify_Cue`) on
+  `CF3_*` tracks at montage time (anim speed included), extra lanes for same-time notifies; only `CF3_*` tracks are
+  replaced (pre-v3 `CF_*` and user tracks stay). A move with `clipBinding.rootMotionBone` gets a root-motion montage
+  (`UCombatForgeEditorLibrary.set_montage_root_motion`). Gameplay never depends on the notifies.
+- **Traces.** `FCFTraceWriter` writes `combatforge.trace.v1`; in game `CombatForge.Trace.Start [name]` /
+  `CombatForge.Trace.Stop [path]` (or `bRecordTraceOnBeginPlay`); `CombatForge.Step [n|auto]` steps manually.
+- **Geometry contacts** follow G1–G13 (§12.7) in the headless runner (`FCFScenarioRunner`) and the game path alike:
+  one shared `FCFTargetedRootMotion` (`CombatForgeTargeting`, a port of `lib/targeting.ts`: 16 substeps per frame,
+  tracking, warp, segment easing), `BestHurtbox` (G8; a contact event carries `hurtboxId`, `__default_body` for the
+  default capsule), and in the game the contact / facing queries read `GetClockRootTransform(Frame)` /
+  `GetClockVictimRootTransform()` for the tick being stepped. The transient world of `-InWorld` turns body collision off
+  for geometry runs and turns `bLockOnAtLink` on. A link that needs a hit that did not land ends the run: the trace up
+  to there is written and the result is `CF_RESULT {"ok":false,"error":"chain_broken",...}`.
+- **Commandlet** `UCombatForgeScenarioCommandlet` (`UnrealEditor-Cmd <uproject> -run=CombatForgeScenario ...`):
+  `-Data=<.cfue> -Scenario=<.cfscenario.json> [-Out=<trace>] [-Verbose] [-InWorld]` runs a scenario headless
+  (`FCFScenarioRunner`, forced or geometry contacts; `-Verbose` adds `frame` events; `-InWorld` replays it through the
+  game path — transient world, `ACFTrainingFighter`, the GAS ability, the subsystem — and reports whether the events
+  match); `-Poses=<file>` (with a geometry scenario) writes the runner's attacker / victim roots per tick;
+  `-SelfTest` runs the clock's self tests (§11.9 examples, hand-over rules, slow-stop numerics); `-Present=<file>`
+  writes the per-tick presentation of every move, hit and guarded; `-DamageTest=<file>` checks damage, poise,
+  regeneration and charge stamina against `damage.cfdamage.json`; `-GeometryTest=<file>` checks G1–G13 against
+  `geometry.cfgeomtest.json` (every contact, both roots on the listed ticks within 0.01 cm / 0.01°, the unattached list,
+  then the same cases in a transient world); `-MontageTest` checks the montage path on engine content without saving.
+  The three tests write nothing. Run with `-unattended -nullrhi -nosplash -nopause -nosound -stdout`. The last line is
+  `CF_RESULT {json}` (`ok`, `trace`, `exportId`, `ticks`, `executions`, `contacts`, `cues`, `events`, `inWorld`; for a
+  geometry scenario also `contactMode`, `hurtboxes` (`default` or the enemy id) and `unattached` [{moveId, hitboxId,
+  bone}]; `error` when `ok` is false, e.g. `chain_broken`); the default trace path is
+  `<Project>/Saved/CombatForge/Traces/<scenario>_<time>.cftrace.jsonl`.
+- **MCP side** (`tools/unreal.ts`): `ue_install_plugin` copies only differing files, deletes plugin source files that
+  no longer exist (Binaries / Intermediate untouched), adds `CombatForge` + `GameplayAbilities` to the `.uproject`,
+  writes `<project>/CombatForge/CombatForgeData.cfue` and sets `DataFilePath` in `Config/DefaultGame.ini`; the project
+  must then be rebuilt (C++ toolchain; a data change needs no rebuild). `ue_run_scenario` compiles the session data
+  now into a temp `.cfue` (unless `dataPath`), builds the scenario from `scenarioPath` / `scenario` / `routeId`
+  (`routeId` = forced contacts, hit dummy: timing only), refuses a scenario that does not validate against the session,
+  runs the commandlet with `timeoutSec` (default 300), and returns `{ok: true, trace, dataPath, exportId, seconds,
+  result (the CF_RESULT), comparison: {ok, rulesOk, contactsOk, checks, failedChecks, exportId, worst, text}, revision}`
+  (the comparison expects `computeExportId` of the session project) or `{ok: false, error, exitCode, timedOut, seconds,
+  command, logTail}`, plus `chainBroken: true` and `trace` (the events up to the break) for a chain-broken geometry run.
+  Engine folder: `engineRoot`, else env `CF_UE_ROOT`, else `DEFAULT_UE_ROOT` (`C:/Program Files/Epic Games/UE_5.7`).
+
+### 12.7 Trace and scenario formats; the hand-over rules and geometry conventions (the definition)
+
+Types: `src/lib/engineTrace/schema.ts` (additive optional fields only; readers ignore unknown fields). Expected tick of
+every event, with worked numbers: `src/lib/engineTrace/README.md`.
+
+**Trace** `combatforge.trace.v1`, JSON Lines, extension `.cftrace.jsonl`. Line 1 = header `{type: 'header', format,
+engine, tickRate: 60, exportId?, scenario?, startedAt?}`; every other line one event in tick order, each with `tick`
+(integer, 60 Hz combat-clock steps from the trace start, not render frames), `t` (seconds, diagnostics only), `actor`,
+`exec` (per-actor execution counter). Events: `move_start {moveId, from?: {exec, moveId, linkId, frame}}`, `contact
+{moveId, frame, hitboxId, victim, blocked, hurtboxId?}` (`hurtboxId`: geometry runs only, the hurtbox hit, G8),
+`hitstop_end {side: attacker | victim, subject, contactTick, startTick?,
+heldTicks, mode}`, `victim_actionable {victim, contactTick, reaction}` (`none | flinch | stagger | launch | knockdown |
+blockstun`), `cue {moveId, cueId, cueType, trigger}`, `move_end {moveId, frame, reason: finished | cancelled |
+interrupted}`, optional `frame {frame, timeScale?}`. The studio's predicted trace has header `engine` =
+`'CombatForge studio prediction'` (that is how the gate recognises a stand-in).
+
+**Scenario** `combatforge.scenario.v1`, extension `.cfscenario.json`: `{format, name, exportId?, victim: {mode: hit |
+block | absent, distanceMeters? (1.6), lateralMeters? (0), enemyId?}, contacts: forced | geometry, steps: [{moveId,
+linkId?}]}`. `enemyId` (geometry only) tests against that enemy's authored hurtboxes instead of the default body (G2);
+an id the project does not have is a scenario error (`unknown_enemy`).
+Actors are `player` (`SCENARIO_ACTOR`) and `dummy` (`SCENARIO_VICTIM`). `steps[0]` starts on tick 0; each later step is
+entered from the previous one through `linkId` at the earliest tick the link can be taken; `exec` = step index.
+`forced` injects contacts at `predictContacts` frames (isolates the timing rules); `geometry` lets overlap tests decide,
+under the conventions G1–G13 below, on both sides. The run ends when every pending cue fired and the victim is
+actionable again.
+
+Every event's tick follows §11.2. On top of it, these fourteen rules define what happens around a link and at the end
+of a run; the plugin's clock (`FCFCombatSim`) and the studio's predicted trace (`predict.ts`) both implement exactly
+these (pinned by `engineTrace/predict.test.ts`, the plugin's `-SelfTest`, and `src/test/ue5Golden.test.ts`, which
+compares real UE recordings event for event). T = contact tick, F = contact frame, c = transition frame, N_a / N_v =
+attacker / victim hitstop after `hitstopScale`, S = hitstun or blockstun.
+
+1. **Transition tick.** The link is taken on the first tick whose source move clock reaches a new integer frame c for
+   which `canTakeLinkAt(source, link, c, hitState)` holds; on that tick the target's frame 0 is shown instead of source
+   frame c (source frames 0..c−1 were shown). An always-link whose window opens before the first contact transitions
+   at the window start (the source never hits); an on_hit link transitions at max(link start, F + 1), on tick
+   T + `attackerTickAt(c − F)`. A link whose condition can never hold in the scenario is a scenario error, not a skip.
+2. **Events at the hand-over**, all on that tick, in this order: `move_end` of the source (reason `cancelled`, frame
+   c − 1), then `move_start` of the target with `from = {exec, moveId, linkId, frame: c}`.
+3. **Pending source cues are dropped** at the hand-over: frame cues at frames ≥ c, queued on_hit / on_block cues with
+   contact frame + delay ≥ c, on_whiff cues with whiff frame + delay ≥ c (the Duel engine's behaviour). §11.2's "the
+   clock runs on virtually until every pending cue fired" applies only to an execution that ends `finished`.
+4. **Slow-mo ends at the hand-over**: the target starts at time scale 1. Flash / fov / rumble / shake lengths are
+   presentation only and not traced.
+5. A **freeze** attacker hitstop cannot coincide with a hand-over (the clock does not reach a new integer frame while
+   frozen); under a slow stop the clock keeps advancing and rule 1 applies as written.
+6. **The victim's stop and stun from source contacts run on** across the hand-over; their `hitstop_end` (victim) and
+   `victim_actionable` are still written with the source's actor / exec. A contact of the target execution restarts
+   the reaction (§11.2 `interruptedReaction`): the earlier contact's `victim_actionable` is then never written, and its
+   victim `hitstop_end` only if that stop had already finished.
+7. **Hit state is per execution**: the target's conditions start from `none`.
+8. **Extended stop.** When a later contact of the same execution extends a running stop (slow-mode multi-hit, or
+   several contacts on one tick), one `hitstop_end` is written for the whole stop: `heldTicks = tick − startTick − 1`,
+   `startTick` = tick of the contact that started it, `contactTick` = the last contact that extended it. A reader
+   treats a missing `startTick` as `contactTick`.
+9. **Slow attacker stop running at a hand-over is carried**, not cut: the target's move clock advances `slowScale` per
+   tick for the remaining ticks, then 1 — exactly what `classifyLink` / `attackerTickAt` compute (target frame 0 on
+   T + `attackerTickAt(c − F)`, target contact G on T + `attackerTickAt(c − F + G)`). The attacker `hitstop_end` is
+   written on the first tick no longer stopped with the SOURCE execution's actor / exec and contact tick, `heldTicks` =
+   the whole stop. Slow-stop ticks are computed to equal `attackerTickAt` exactly (tested with slowScale 0.1 and 0.3).
+   Rule 4 still holds for a source slow_mo cue.
+10. **Contact on the victim's first actionable tick A.** `victim_actionable` IS written on A, before that tick's
+    contact; it is omitted only when the next contact lands before A. (gap = contactTick − A + 1, so a contact on A is
+    gap 1.) Invariant: a follow-up is a true combo iff no `victim_actionable` lies between the two contacts. **Order of
+    events within one tick:** `hitstop_end`, `victim_actionable`, `move_end`, `move_start`, `frame`, `contact`, `cue`.
+11. **No get-up for the scenario dummy**: actionable = T + N_v + S + 1 for every reaction type. (The Duel and the
+    plugin's game path add `duelKnockdownGetupFrames` for real fighters; the scenario victim uses 0.)
+12. **No authored hit reaction**: S = 0; reaction `none` on hit, `blockstun` on block; actionable = T + N_v + 1. An
+    authored reaction of type `none` keeps its stun numbers. No `hitstop_end` is written for a side whose N is 0.
+13. **End of the last step**: `move_end` reason `finished`, frame = total − 1, tick = `FeelTimeline.moveEndTick`;
+    pending cues then fire on the virtual clock and are written after `move_end`. Worked number: a 30-frame move with a
+    hitbox on frame 29 only, freeze N_a = 6 → contact on tick 29, attacker held 30..35, `move_end` on 35 (frame 29), the
+    attacker `hitstop_end` on 36 — one tick after `move_end`.
+14. **End-of-move link** (link start = `totalFrames`) is a hand-over like any other: c = total, target frame 0 on
+    `moveEndTick + 1`, source `move_end` reason `cancelled` with frame = total − 1 on that tick, pending source cues
+    dropped (rule 3).
+
+**Geometry conventions G1–G13 (the definition).** A `geometry` scenario decides each contact by overlap. The studio's
+prediction (`predictScenarioGeometry`, `src/lib/engineTrace/geometry.ts`, using the Studio viewport's / Duel's hit test
+`createStudioHitTest` and `testHitboxAgainstHurtboxes`) and the plugin's runner (`FCFScenarioRunner` with
+`FCFTargetedRootMotion`, and the game path, §12.6) both implement exactly these. Studio space: meters, origin = the
+attacker's root at tick 0, +Z its facing, +Y up, its right = −X (UE: centimeters, X = studio z, Y = −studio x). The
+rules 1–14 above still decide every tick; G1–G13 decide only where things are and which frames overlap.
+
+- **G1 Placement at tick 0.** The attacker's root at the origin, facing forward. The victim's root on the ground
+  `distanceMeters` ahead and `lateralMeters` to the attacker's right (default 1.6 / 0), facing the attacker's tick-0
+  root (yaw = the bearing to it; 180° straight ahead).
+- **G2 Victim hurtboxes.** The default body capsule (radius 0.35 m, height 1.8 m, feet on the ground; the plugin names
+  it `__default_body`), or the authored hurtboxes of `victim.enemyId`. Hurtbox windows do not apply (the dummy performs
+  no move).
+- **G3 Attacker within a step.** Hitboxes follow the step's root transform: the authored root motion plus targeting
+  (tracking turn up to `trackUntilFrame` at `turnRateDegPerSec`, warp along the current heading) exactly as
+  `lib/targeting.ts` computes it (`getRootSampler`; the same substeps). One implementation per side.
+- **G4 The victim moves.** On every tick the victim's root is its tick-0 placement plus the hit-reaction displacement
+  the feel timeline defines for that tick: knockback along the attacker's facing at the contact, starting when the
+  victim hitstop ends, eased over `knockbackFrames`; the launch height. It is one victim state for the whole scenario:
+  it keeps moving through hand-overs (advancing by the time scale of the execution running on the tick), and a new
+  contact restarts the displacement from the victim's current position and height.
+- **G5 When a hitbox is tested.** Move frame f of a hitbox window is tested on the tick that first shows f (the move
+  clock of §11.2: frozen frames are not tested again, a slow stop shows each integer frame once), against the victim
+  on that tick (G4, G13). Discrete per shown frame, no sweep. A hitbox lands at most once per execution, on its first
+  overlapping frame. So the prediction is a forward simulation: a contact changes the hitstop, which changes which tick
+  shows the later frames and where the victim is when they are tested.
+- **G6 Chain carry.** Step n+1 starts where step n's root stood on its last shown frame (c − 1, the `move_end`
+  frame). Facing at its start: G11.
+- **G7 Bone / socket hitboxes.** No skeleton headless: a hitbox with an `attachBone` / socket other than root is tested
+  in root space on both sides and flagged — the studio marks it `predictable: false`, the runner lists it in
+  `CF_RESULT.unattached` — so its placement is never reported as checked.
+- **G8 Weak point.** When several hurtboxes overlap on the contact frame, the one with the highest `damageMultiplier`
+  wins (then, in the plugin, the smaller separation, then the earlier one). The contact event may carry it as
+  `hurtboxId`; the comparator checks it when present.
+- **G9 Tolerance.** Contact frames must be equal. A hitbox within 1 mm (`MARGINAL_METERS` = 0.001) of touching or
+  missing on its deciding frame is `marginal` (warning `marginal_contact`), and a one-frame difference on it is
+  `marginal_placement` (a warning). Any other difference is a placement mismatch: the two implementations disagree, a
+  bug to report, never a data fix.
+- **G10 Targeting point.** The victim's root on the tick that shows the step's frame 0 (its `move_start` tick), fixed
+  for the whole step; tracking and warp are computed against it as `lib/targeting.ts` does. It is not re-read per tick.
+- **G11 Facing at a step's start.** Step 0 never turns at tick 0: it faces forward as placed (G1), lateral offset or
+  not, then tracks by its turn rate if it has targeting. A later step without targeting turns to face the G10 point at
+  its `move_start` tick (the Duel's auto lock-on); a later step with targeting keeps the carried facing and tracks.
+- **G12 Victim facing.** The victim's yaw keeps its G1 value for the whole scenario; G4 moves only its position.
+- **G13 Which victim position a tick uses.** A hitbox frame shown on tick t is tested against the victim's
+  displacement for tick t as the feel timeline reports it (`FeelTick.victim.offset` at t, after that tick's victim
+  state has advanced): what the per-tick presentation shows on the same tick.
+
+A link whose condition needs a hit that does not land under these contacts is never taken: the studio reports
+`geometry_link_not_taken`, the runner stops there (`chain_broken`, the trace up to that step). `GEOMETRY_CONVENTIONS`
+lists G1–G13 one line each (returned in the `geometry` field of the `trace_*` tools). Pinned by `src/lib/engineTrace/geometry.test.ts`, by the five
+UE 5.7 geometry goldens in `src/test/ue5Golden.test.ts` (`light12_geometry`, `chain_geometry`, `whirl_geometry`,
+`launch_geometry`, `step_geometry`, compared event for event with the same hurtbox on every contact), and by the
+plugin's `-GeometryTest` against `unreal/Fixtures/feel_showcase/geometry.cfgeomtest.json` (format
+`combatforge.geometrytest.v1`, written by `src/features/exporters/ueGeometry.ts` from `lib/targeting`,
+`lib/feelTimeline` and `lib/hurtbox`, pinned by `src/test/ue5Geometry.test.ts`): chain carry with lock-on onto a
+sliding victim, carry with tracking, tracking + warp with a lateral victim, an enemy's weak point and a bone hitbox.
+
+### 12.8 The comparator (`compareEngineTrace`, `src/lib/engineTrace/compare.ts`)
+
+`compareEngineTrace(project, trace, {expectedExportId?, toleranceTicks? (0), scenario?, expectedContacts?, lines?,
+parseProblems?})` → `TraceReport {ok, summary, executions, contactPrediction, findings, text}`. Two separate questions:
+
+- **Rule conformance** (`summary.rulesOk`): the ENGINE's contacts are the input of the studio's rules
+  (`buildFeelTimeline`, `canTakeLinkAt`, `attackerTickAt`), each execution anchored at its own `move_start`. Checks per
+  execution: `contact_tick`; `attacker_hitstop_end_tick`, `attacker_held_ticks`, `attacker_hitstop_contact_tick`,
+  `attacker_hitstop_start_tick`, `attacker_hitstop_mode` and the same five for `victim_`; `victim_actionable_tick`,
+  `victim_actionable_contact_tick`, `victim_reaction`; `cue_tick`, `cue_trigger`, `cue_type`; `move_end_tick`,
+  `move_end_frame`, `move_end_reason`; `transition_frame`, `target_start_tick` (links); `move_clock` (only with `frame`
+  samples, 1e-3). A missing or unpredicted event is a failed check. Tolerance applies to tick metrics only.
+- **Contact prediction** (`summary.contactsOk`; `contactPrediction.source` = `scenario_forced`, `scenario_geometry`,
+  `caller` or `predict_contacts`): differences `missing` / `extra` / `frame` / `blocked` / `hurtbox`. Against a forced
+  scenario: its injected contacts (errors). Against a geometry scenario: the geometric prediction (`scenarioGeometry`,
+  G1–G13), errors, each `missing` / `frame` / `extra` with `geometry` = `{studioFrame, engineFrame, framesLate,
+  distanceAtStudioFrame, distanceAtEngineFrame, closest, predictable, dummyAt, marginal?}` (separations in m, the dummy
+  where it stood in the step's space); a bone-attached hitbox (`predictable: false`) and a G9 `marginal_placement`
+  (`marginal: true`) are warnings; `hurtbox` = the engine names another `hurtboxId` than the studio's weak point on the
+  same frame (an error; a warning on a box vs box tie of equal multipliers). `contactPrediction` then also carries
+  `geometry` (the whole prediction) and `conventions`. Against the caller's `expectedContacts`: errors. Without any of
+  these: `predictContacts` (warnings, `blocked` not compared). A contact difference is a placement finding, never a
+  timing failure (`rulesOk` can hold while `contactsOk` does not).
+- **Findings**: `stale_export` (header `exportId` ≠ expected), `export_id_missing`, `unknown_move`, `unknown_link`,
+  `link_target_mismatch`, `unknown_hitbox`, `no_move_end`, `trace_ends_early`, `contact_not_allowed`,
+  `cancel_without_link`, `interrupted` (info), `multiple_victims`, `scenario_mismatch`, `scenario_name`, `not_modelled`,
+  `parse_*`; geometry scenarios add `geometry_unpredicted` (error: the scenario does not resolve against the project),
+  `unknown_enemy` (error), `geometry_link_not_taken` (error; info when the engine broke at the same step),
+  `chain_broken` (info: the engine stopped after the step whose link the studio says is never taken — an agreement,
+  not a `scenario_mismatch`), `marginal_contact` and `hurtbox_tie_not_judged` (warnings).
+- **`ok`** = no failed rule check, no error finding, no error contact difference.
+
+`parseEngineTrace(text)` → `{ok, trace, problems [{line, severity, code, message}], lines}`; `serializeEngineTrace` is
+the stable writer used for golden files. `predictScenarioTrace(project, scenario, {frames, exportId})` builds the
+complete predicted trace (geometry scenarios: under the geometric contacts, with `geometry`; a chain the studio says
+breaks returns `ok: false`); `scenarioFromRoute(project, {routeId | moveIds, victim, contacts, distanceMeters,
+lateralMeters, enemyId, ...})` builds a scenario; `validateScenario` / `parseScenarioText` check one;
+`scenarioGeometry(project, scenario)` is the geometric prediction alone; `scenarioReachFix(project, scenario, step,
+moveId, hitboxId)` is the smallest forward shift of a hitbox (0.01 m steps up to 2 m, the whole chain replayed) that
+lands it in that step (`forwardReachFix` is the still-dummy version of one move). Hand-written fixtures of §11.9
+examples 1 and 2: `src/lib/engineTrace/fixtures/example{1,2}.cftrace.jsonl`. The person's view is the Export tab's
+**Engine check** panel (`EngineCheckPanel`): load a trace; the expected exportId is pre-filled with the current
+project's `computeExportId` and follows the project until the person types another one (empty = not checked);
+tolerance; PASS / FAIL headline, findings, contact differences and the check table — the `trace_compare` report. It
+takes no scenario.
+
+### 12.9 The gate (`runGate`, `src/lib/pipeline/gate.ts`)
+
+`runGate(project, {weaponId, routeIds?, threshold? ('info'), humanReactionFrames? (13), brief?: {hits?, ending?},
+engine?: {expectedExportId?, traces?, allowStandIn?, toleranceTicks?, requirePlacement? (true)}})` → `GateResult`. Pure and deterministic.
+**Scope**: the given routes (default every route of the weapon); the scope's moves are those routes' moves when
+`routeIds` is given, else every move of the weapon; attack moves = moves that can hit.
+
+**Criterion 1 — baseline** (`criteria.baseline.pass`) holds when all of:
+- no blocker: the scope has an attack move; every route of the scope has an attack; a brief with `hits` > 1 on a scope
+  with more than one attack has a route;
+- the brief, when given, matches every route of the scope: exactly `hits` attacks, and the last attack's
+  `hitReaction.type` = `ending`; a brief with no route in scope is a problem;
+- every attack move evaluates `pass` in its inferred role against the weapon's resolved profile (`incomplete` is not
+  a pass);
+- every route evaluates `pass` or `n/a` (`overall` = route metrics AND steps).
+
+**Criterion 2 — rules** (`criteria.rules.pass`) holds when there is no violation. A violation is a `validateProject`
+issue in scope (on a scope move, on the weapon, or project-level; enemy issues are counted as `outOfScope` and never
+fail) or a Lab checklist finding of a scope move, at or above `threshold` (default `info` = everything either tool
+says; deliberately stricter than the Export tab, which blocks only on errors). `slow_response` needs the viewport's rig
+and is reported in `rulesNotRun` (`HEADLESS_SKIPPED_RULES`), never run.
+
+**Criterion 3 — engine** (`criteria.engine.pass`, `evaluateEngine` in `engine.ts`). Units = every route of the scope
+plus every attack move no route of the scope contains. Each trace given is compared (`compareEngineTrace` with the
+expected exportId and its scenario). A trace **covers** a unit when its main actor (`player`, else the first actor)
+plays exactly the unit's moves in order and its victim takes the hits (scenario mode `hit`, or without a scenario all
+contacts unblocked); a chain-broken geometry run (finding `chain_broken`) covers the moves of its scenario. Each unit
+gets two statuses, each the best over its covering traces:
+
+- **Timing** (`unit.timing`, any covering run except a chain-broken one): `not_verified` (no expected exportId, or a
+  header without one), `stale` (another exportId), `mismatch` (a failed rule check, an error finding other than the
+  `geometry_*` findings of a geometry run, or — in a non-geometry run — an error contact difference, i.e. a forced run
+  that did not show exactly the injected contacts), `stand_in` (the studio's predicted trace without `allowStandIn`),
+  else `verified`; `not_run` when nothing covers the unit. Rank: verified > stand_in > mismatch > stale > not_verified >
+  not_run.
+- **Placement** (`unit.placement`, covering `geometry` runs given with their scenario): `not_verified` / `stale` as
+  above; `differs` (no geometric prediction for the run, an error contact difference against it, or a chain the studio
+  says breaks while the engine did not stop there); `not_predictable` (a bone / socket hitbox, G7); `misses` (the two
+  agree, but a hit the forced prediction of the same scenario schedules does not land: `misses[]` with `closest` and
+  `forwardFixMeters` from `scenarioReachFix`); `stand_in`; else `verified` (marginal notes, G9, kept in
+  `placementDetail`); `not_run` when no geometry run covers the unit. Rank: verified > stand_in > misses >
+  not_predictable > differs > stale > not_verified > not_run.
+- **Status** (`unit.status`): the timing status while timing is not `verified`, or when `requirePlacement` is false;
+  otherwise from the placement: `verified` → `verified`, `not_run` → `timing_only`, `differs` → `placement_mismatch`,
+  `misses` → `misses`, `not_predictable` → `not_predictable`, and `stale` / `stand_in` / `not_verified` as they are.
+- **The studio's own placement** (no engine needed): while a unit's placement is not `verified`, the gate also builds a
+  geometry scenario of its moves (hit dummy, 1.6 m, default body) and sets `studioPlacement` = `lands` / `misses` /
+  `not_predictable`, with `studioMisses[]` (same shape as `misses`).
+
+`pass` = at least one unit and every unit `verified`. Without an expected exportId nothing verifies. `requirePlacement`
+(default true) = a unit needs both checks; `false` restores the timing-only verdict (a forced run verifies; placement
+is still reported). `standIn` = a verified unit relied on a stand-in trace (for timing, or for placement when it is
+required). The criterion also returns `requirePlacement`, `notJudged` (below), per unit `trace` / `placementTrace` (the
+deciding trace labels), `failedChecks` and `worst` (mismatch), `placementDetail`, `misses`, `studioPlacement`,
+`studioMisses`, `note`, and per trace `{label, moveIds, victim, contacts, ok, rulesOk, contactsOk, stale, standIn,
+exportId, failedChecks, distanceMeters?, lateralMeters?}`.
+
+**What a verified placement does not cover** (`criteria.engine.notJudged`, `PLACEMENT_NOT_JUDGED`): (1) other spacings
+and victims than the scenario's (`distanceMeters` / `lateralMeters`, default 1.6 m ahead; the default body or
+`victim.enemyId`); (2) body-to-body blocking (geometry runs disable actor collision on both sides; capsules that block
+in a game can place fighters differently); (3) lock-on at links in a game (G6 / G11: only with the component's
+`bLockOnAtLink`, default off); (4) bone / socket hitboxes (root space on both sides; the unit says `not_predictable`);
+(5) which hurtbox is hit when equal `damageMultiplier`s tie on a box vs box pair (warning `hurtbox_tie_not_judged`);
+(6) a hitbox within 1 mm of the other outcome (G9 marginal: a one-frame engine difference there is accepted).
+
+**`done`** = criteria 1, 2 and 3 pass. **`readyForPerson`** = `done` and `!criteria.engine.standIn`. `basis`
+(`GATE_BASIS`) states that criteria 1 and 2 use predicted contacts, and that criterion 3 has two parts: timing (the
+engine's own contacts fed into the studio's rules) and placement (a geometry run against the geometric prediction),
+both required by default.
+
+**Next actions** (`actions.ts` `planActions`). Stages, applied in this order (`STAGES`): `structure`, `frames`,
+`hitstop`, `windows`, `reaction`, `route`, `cues`, `engine`. `nextStage` = the first stage with an action; apply every
+action of it, then run the gate again (later stages are recomputed). Each `NextAction` = `{step, stage, key, moveId?,
+routeId?, field, current, target, change, because[], hint, unmet?, apply}`, one per field (`key` = `<moveId>:<field>`);
+`apply` is a ready `{tool, args}` call of `move_update`, `move_retime`, `move_link` or `move_recipe`, or `null` when it
+needs judgement. **Engine actions** (`gate.ts`) come after every other stage's, one per unit that is not verified,
+`apply: null` with a hint (run the forced / geometry scenario, re-run on the current data, or — for `mismatch` /
+`placement_mismatch` — investigate, never tune), **except reach fixes**: when a unit's status is `misses`, or its
+`studioMisses` is non-empty while it is `timing_only` / `not_run` / `not_verified` / `stand_in`, there is one action per
+hit that does not land, `key` = `engine:<unitId>:<moveId>:<hitboxId>`, `field` = `hitboxes[<id>].position[2]`,
+`target` = z + `forwardFixMeters`, and `apply` = a `move_update` of that hitbox's position (`null` when no forward
+shift up to 2 m lands it). The value chosen honours every constraint on the field (its range,
+derived advantage / TRUE COMBO / hit-confirm limits, checklist limits, route escalation); constraints that cannot hold
+together go to `unmet`; things with no lever go to `stuck`. `remaining` = `{baseline, rules, engineUnits}`.
+
+`pipeline_gate` adds: the default expected exportId = `computeExportId` of the session project (loaded lazily from
+`ueData.ts`), trace files read from `traces[{tracePath, scenarioPath? | routeId?}]` (`scenarioPath` is read and
+validated; `routeId` rebuilds the forced / hit scenario that `ue_run_scenario {routeId}` ran; a geometry run counts for
+placement only with its `scenarioPath`), `requirePlacement`, `allowStandIn`, `allStages`, `maxActions` (30), `stages`
+(`STAGE_DOC`) and `traceErrors` (traces that did not parse). The Lab **Baseline** tab's Gate part (`GateSection`) calls
+`runGate` for the active weapon with every route, threshold `info`, the Lab's human reaction frames and the current
+exportId, and no traces — so its engine units are never verified there (they show timing, placement and the studio's
+reach fixes; a "Not judged" line lists `notJudged`). Pinned by `lib/pipeline/gate.test.ts` (a forced run is
+`timing_only` and the next action names the geometry run; a hit that misses on both sides gives `misses` with the fix,
+contacts that differ give `placement_mismatch`; the forced UE 5.7 recordings of the four Feel Showcase routes verify
+the timing — `timing_only`, `verified` with `requirePlacement: false`; one changed number makes them `stale`),
+`src/test/pipeline.tools.test.ts` (the UE 5.7 geometry goldens of the same four routes verify timing and placement),
+`src/lib/engineTrace/geometry.test.ts` (chain_broken gives `misses`), `src/test/pipeline.acceptance.test.ts` (a
+scripted agent reaches criteria 1 and 2 on several briefs and on random perturbations; `PIPELINE_SEEDS`, default 25)
+and `lab/GateSection.test.tsx`. `scripts/pipeline-e2e.mjs` runs the whole loop live (§12.12).
+
+### 12.10 Project data, store and Lab additions
+
+| Field (optional) | Absent = | Read by |
+|---|---|---|
+| `CombatProject.baseline: {profiles?, weapons?, moveRoles?}` | the default table, inferred roles, nothing else changes (no key is written) | `lib/baseline`, gate, Lab Baseline tab; sanitized by `normBaseline` |
+| `ClipBinding.rootMotionBone: string` (trimmed, ≤ 128 chars) | the clip plays as authored | viewport clip player, tip-speed / collision sampling, `ueData` (`clipBinding.rootMotionBone`), the montage step |
+
+`useCombatStore` gained `setBaselineWeapon`, `setBaselineMoveRole`, `upsertBaselineProfile`, `removeBaselineProfile`,
+`clearBaseline` (all undoable). `useLabStore` `LAB_SECTIONS` gained `baseline` (drawer tab "Baseline":
+`BaselineSection` — active move and selected route against the weapon's profile, with profile / intensity / tempo / role
+pickers, each change one undo step — then `GateSection`). The Export tab mounts `EngineCheckPanel` under the exporter.
+The UE5 import guide lists the plugin steps.
+
+### 12.11 Phase 5 `data-testid`s (from the code)
+
+- **Inspector**: `btn-extract-rootmotion`, `rootmotion-extract-fit`.
+- **Lab Baseline**: `lab-tab-baseline`, `lab-section-baseline`, `lab-baseline-profile`, `lab-baseline-intensity`,
+  `lab-baseline-tempo`, `lab-baseline-move`, `lab-baseline-verdict` (`data-verdict`), `lab-baseline-role`,
+  `lab-baseline-counts`, `lab-baseline-table`, `lab-baseline-row` (`data-status`), `lab-baseline-route`,
+  `lab-baseline-route-verdict` (`data-verdict`), `lab-baseline-route-table`.
+- **Lab Gate**: `lab-gate` (`data-done`, `data-ready`), `lab-gate-done`, `lab-gate-criteria`, `lab-gate-criterion`
+  (`data-criterion` `baseline|rules|engine`, `data-pass`), `lab-gate-baseline` / `lab-gate-rules` / `lab-gate-engine`
+  (pass chips, `data-pass`), `lab-gate-baseline-counts`, `lab-gate-rules-counts`, `lab-gate-unit` (`data-unit`,
+  `data-status`, `data-timing`, `data-placement`), `lab-gate-not-judged`, `lab-gate-export-id`, `lab-gate-next`
+  (`data-stage`, `data-total`), `lab-gate-actions`, `lab-gate-action` (`data-key`, `data-tool`), `lab-gate-stuck`.
+- **Engine check** (Export tab): `enginecheck-panel`, `enginecheck-file`, `enginecheck-export-id`,
+  `enginecheck-tolerance`, `enginecheck-empty`, `enginecheck-headline` (`data-ok`), `enginecheck-summary`,
+  `enginecheck-parse-errors`, `enginecheck-parse-error` (`data-line`), `enginecheck-finding` (`data-code`,
+  `data-severity`), `enginecheck-contact-diff` (`data-kind`, `data-severity`), `enginecheck-table`, `enginecheck-row`
+  (`data-ok`, `data-metric`, `data-exec`), `enginecheck-no-failures`, `enginecheck-show-all`.
+
+### 12.12 Commands
+
+```
+npm run mcp:build                      # bundle src/mcp/server.ts → dist-mcp/server.mjs (self-contained, Node 20+)
+npm run mcp                            # node dist-mcp/server.mjs (stdio); .mcp.json registers it as "combatforge"
+node scripts/mcp-smoke.mjs             # after mcp:build: asserts the tool count (46), drives one session (edit, analyze, validate, duel, save, reopen)
+node scripts/pipeline-e2e.mjs [--project <.uproject or folder>] [--out <dir>] [--engine <UE folder>]
+                                       # after mcp:build: the whole pipeline over MCP (brief, GLB motion, gate loop, reach fixes, forced run =
+                                       # timing_only, geometry run = done, a deliberate miss, "더 묵직하게", re-export, stale old trace, save);
+                                       # env CF_UE_PROJECT / CF_PIPELINE_OUT / CF_UE_ROOT; without a project: a stand-in dry run of criterion 3
+npx vitest run src/mcp src/lib/baseline src/lib/motion src/lib/engineTrace src/lib/pipeline   # Phase 5 libs + tools (all part of npm test)
+npx vitest run src/test/ue5 src/test/pipeline                                             # compiled data, goldens, plugin bundle, gate acceptance
+
+node unreal/tools/sync-plugin-bundle.mjs           # after a plugin change: rewrite src/features/exporters/uePluginBundle.ts
+node unreal/tools/sync-plugin-bundle.mjs --check   # exit 1 when the bundle is out of date
+
+# build the plugin (copy outside the repo so build products stay out of it)
+mkdir -p "$WORK/HostProject/Plugins"; cp -r unreal/HostProject/* "$WORK/HostProject/"; cp -r unreal/CombatForge "$WORK/HostProject/Plugins/CombatForge"
+"C:/Program Files/Epic Games/UE_5.7/Engine/Build/BatchFiles/Build.bat" HostProjectEditor Win64 Development \
+  "-Project=$WORK/HostProject/HostProject.uproject" -WaitMutex -NoHotReload
+
+# run one scenario headless (MCP: ue_run_scenario does this and compares); -Poses=<file> with a geometry scenario
+UnrealEditor-Cmd.exe <uproject> -run=CombatForgeScenario -Data=<.cfue> -Scenario=<.cfscenario.json> [-Out=<trace>] [-InWorld] [-Verbose] \
+  -unattended -nullrhi -nosplash -nopause -nosound -stdout
+# engine self checks (write nothing): -SelfTest | -Data=<.cfue> -DamageTest=<damage.cfdamage.json> |
+#   -GeometryTest=<geometry.cfgeomtest.json> | -Data=<.cfue> -MontageTest   (unreal/README.md, "Run headless")
+
+# regenerate the golden traces (unreal/Fixtures/README.md)
+CF_UE_FIXTURE_DIR=unreal/Fixtures/feel_showcase npx vitest run src/test/ue5Golden.test.ts   # 1. data + scenarios
+bash unreal/Fixtures/run-golden.sh "C:/Program Files/Epic Games/UE_5.7" "<copy>/HostProject/HostProject.uproject"   # 2. record 13 scenarios (8 forced, 5 geometry; + -InWorld), presentation, damage / geometry / montage tests
+npx vitest run src/test/ue5Golden.test.ts src/test/ue5Presentation.test.ts src/test/ue5Geometry.test.ts src/test/ue5Data.test.ts   # 3. check
+
+CF_UE_PROJECT=<built .uproject> [CF_UE_ROOT=<UE folder>] npx vitest run src/test/ue5Mcp.test.ts   # opt-in real Unreal run of ue_run_scenario
+```
+
+### 12.13 Known limits
+
+- **Headless analysis predicts contacts without geometry.** Every MCP analysis tool, the baseline, the validator,
+  the checklist and gate criteria 1 and 2 assume each hitbox connects on its first frame. Whether the blade reaches is
+  judged by criterion 3's placement check (an engine geometry run against the studio's geometric prediction, G1–G13),
+  by the gate's `studioPlacement`, by `duel_run` and by the Studio viewport.
+- **A verified placement holds for the scenario model only** (`criteria.engine.notJudged`, §12.9): other spacings and
+  victims than the scenario's; body-to-body blocking; lock-on at links in a game (`bLockOnAtLink` off by default); bone /
+  socket hitboxes; the hurtbox chosen on a box vs box tie of equal multipliers; a hitbox within 1 mm of the other
+  outcome. A chain-broken geometry run gives the placement (`misses`) only, never the timing.
+- **`slow_response` never runs headless** (needs the viewport's rig); the gate lists it in `rulesNotRun`.
+- **Advantage and TRUE COMBO numbers are unknown for a move without an authored hit reaction** (never guessed); the
+  baseline reports them `missing` and the gate cannot pass such a move.
+- **Exported to Unreal but not acted on by the plugin**: enemy attack patterns (`patterns`), `attackCadenceSec`,
+  `attackDamage`, `tier` (no enemy AI in the plugin); `legacyKnockbackCmPerSec`, `frameData`, `motionType`;
+  `clipBinding.clipName` / `startTimeSec` (informational: the plugin plays the move's montage). They are parsed into the
+  data structs and otherwise unused. Acted on since the damage work (§12.6): enemy `defense`, `maxPoise` (poise break),
+  `poiseRegenPerSec`, hurtbox `damageMultiplier` (weak points), `player.attackPower`, `staminaRegenPerSec` /
+  `staminaRegenDelaySec`, `charge.staminaPerSec`.
+- **Damage in Unreal follows the Duel.** Counter-hit poise (×1.5) is not applied (it needs enemy AI); the poise-break
+  stagger is a tag and an event only, nothing is driven into the clock; the Balance Sim's poise model differs from the
+  Duel's, and the plugin follows the Duel. Regeneration and charge drain are on by default.
+- **Unreal versions**: the plugin targets UE 5.3+ but has been built and run only on UE 5.7 (fixtures recorded on
+  5.7.4). Nothing has compiled it against 5.3–5.6.
+- **The montage step needs Python** (PythonScriptPlugin, EditorScriptingUtilities) and montage assets at the data's
+  paths; without them the clock, presentation and GAS still run, the montages just show nothing.
+- **Hot reload is between moves only**; a file changed during an execution is applied when it ends.
+- **The web views do not take traces into the gate.** The Lab Baseline tab's gate never verifies engine units; the
+  Export tab's Engine check compares one trace at a time (expected exportId pre-filled with the current project's) and
+  takes no scenario, so its contact differences are always `predictContacts` warnings and it never judges placement.
+- **Comparator gaps** (`not_modelled` warnings, `src/lib/engineTrace/README.md`): a target contact inside a slow stop
+  carried from the previous move; a target's own slow stop after a carried slow stop that left a fractional clock; a
+  slow_mo cue that fired more than once and outlasts a hand-over; slow-mo during a slow stop running at a hand-over;
+  more than one victim per execution (only the first is checked).
+- **Motion intake**: headless reading skips textures and gives Draco meshes no geometry (skeleton and clips are read);
+  swing windows are proposals from weapon-tip speed and need the agent's (or person's) decision.
+- **Unity / Godot exports are unchanged** (pre-v3 data only). Nothing is imported back from an engine except traces.
+- **Baseline ranges are this project's own table** (`defaultTable.ts`, derived from the feel recipes, the checklist and
+  the presets); no reference game's measurements ship with the repo.

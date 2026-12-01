@@ -1,0 +1,516 @@
+{
+  "format": "combatforge.damage.v1",
+  "exportId": "cf1-98c5eac2b415b832",
+  "constants": {
+    "poiseBreakTicks": 100,
+    "poiseRegenDelayTicks": 60,
+    "staminaRegenPerSec": 40,
+    "staminaRegenDelayTicks": 36
+  },
+  "enemies": [
+    {
+      "id": "enm_fs_gate_knight",
+      "maxHp": 1100,
+      "maxPoise": 90,
+      "poiseRegenPerSec": 20,
+      "defense": 35
+    },
+    {
+      "id": "enm_fs_brute",
+      "maxHp": 800,
+      "maxPoise": 60,
+      "poiseRegenPerSec": 12,
+      "defense": 15
+    },
+    {
+      "id": "enm_grunt",
+      "maxHp": 420,
+      "maxPoise": 40,
+      "poiseRegenPerSec": 12,
+      "defense": 10
+    },
+    {
+      "id": "enm_shield_knight",
+      "maxHp": 1400,
+      "maxPoise": 160,
+      "poiseRegenPerSec": 30,
+      "defense": 80
+    },
+    {
+      "id": "enm_assassin",
+      "maxHp": 650,
+      "maxPoise": 35,
+      "poiseRegenPerSec": 15,
+      "defense": 15
+    },
+    {
+      "id": "enm_world_boss",
+      "maxHp": 9000,
+      "maxPoise": 400,
+      "poiseRegenPerSec": 40,
+      "defense": 45
+    }
+  ],
+  "cases": [
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "none",
+      "id": "hit_enm_fs_gate_knight",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_fs_gate_knight"
+      },
+      "expect": {
+        "health": 37.037037,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 1,
+      "guard": "none",
+      "id": "charged_enm_fs_gate_knight",
+      "moveId": "mv_fs_charge",
+      "hitboxId": "mv_fs_charge_hb_tip",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_fs_gate_knight"
+      },
+      "expect": {
+        "health": 146.666667,
+        "poise": 80,
+        "poiseDamage": 80,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "raised",
+      "id": "guarded_enm_fs_gate_knight",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_fs_gate_knight"
+      },
+      "expect": {
+        "health": 0,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "none",
+      "id": "hit_enm_fs_brute",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_fs_brute"
+      },
+      "expect": {
+        "health": 43.478261,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 1,
+      "guard": "none",
+      "id": "charged_enm_fs_brute",
+      "moveId": "mv_fs_charge",
+      "hitboxId": "mv_fs_charge_hb_tip",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_fs_brute"
+      },
+      "expect": {
+        "health": 172.173913,
+        "poise": 60,
+        "poiseDamage": 80,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "raised",
+      "id": "guarded_enm_fs_brute",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_fs_brute"
+      },
+      "expect": {
+        "health": 0,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "geometry",
+      "distanceCm": 100,
+      "charge": 0,
+      "guard": "none",
+      "id": "weakpoint_enm_fs_brute",
+      "moveId": "mv_fs_heavy",
+      "hitboxId": "mv_fs_heavy_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_fs_brute"
+      },
+      "expect": {
+        "health": 195.652174,
+        "poise": 55,
+        "poiseDamage": 55,
+        "stamina": 0,
+        "hurtMultiplier": 1.5
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "none",
+      "id": "hit_enm_grunt",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_grunt"
+      },
+      "expect": {
+        "health": 45.454545,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 1,
+      "guard": "none",
+      "id": "charged_enm_grunt",
+      "moveId": "mv_fs_charge",
+      "hitboxId": "mv_fs_charge_hb_tip",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_grunt"
+      },
+      "expect": {
+        "health": 180,
+        "poise": 40,
+        "poiseDamage": 80,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "raised",
+      "id": "guarded_enm_grunt",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_grunt"
+      },
+      "expect": {
+        "health": 0,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "none",
+      "id": "hit_enm_shield_knight",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_shield_knight"
+      },
+      "expect": {
+        "health": 27.777778,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 1,
+      "guard": "none",
+      "id": "charged_enm_shield_knight",
+      "moveId": "mv_fs_charge",
+      "hitboxId": "mv_fs_charge_hb_tip",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_shield_knight"
+      },
+      "expect": {
+        "health": 110,
+        "poise": 80,
+        "poiseDamage": 80,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "raised",
+      "id": "guarded_enm_shield_knight",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_shield_knight"
+      },
+      "expect": {
+        "health": 0,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "none",
+      "id": "hit_enm_assassin",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_assassin"
+      },
+      "expect": {
+        "health": 43.478261,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 1,
+      "guard": "none",
+      "id": "charged_enm_assassin",
+      "moveId": "mv_fs_charge",
+      "hitboxId": "mv_fs_charge_hb_tip",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_assassin"
+      },
+      "expect": {
+        "health": 172.173913,
+        "poise": 35,
+        "poiseDamage": 80,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "raised",
+      "id": "guarded_enm_assassin",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_assassin"
+      },
+      "expect": {
+        "health": 0,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "none",
+      "id": "hit_enm_world_boss",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_world_boss"
+      },
+      "expect": {
+        "health": 34.482759,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 1,
+      "guard": "none",
+      "id": "charged_enm_world_boss",
+      "moveId": "mv_fs_charge",
+      "hitboxId": "mv_fs_charge_hb_tip",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_world_boss"
+      },
+      "expect": {
+        "health": 136.551724,
+        "poise": 80,
+        "poiseDamage": 80,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "raised",
+      "id": "guarded_enm_world_boss",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_world_boss"
+      },
+      "expect": {
+        "health": 0,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 150,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "none",
+      "id": "attack150_enm_fs_gate_knight",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "enemy",
+        "enemyId": "enm_fs_gate_knight"
+      },
+      "expect": {
+        "health": 55.555556,
+        "poise": 12,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "none",
+      "id": "hit_player",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "player"
+      },
+      "expect": {
+        "health": 50,
+        "poise": 0,
+        "poiseDamage": 12,
+        "stamina": 0,
+        "hurtMultiplier": 1
+      }
+    },
+    {
+      "attackPower": 100,
+      "contact": "forced",
+      "distanceCm": 160,
+      "charge": 0,
+      "guard": "raised",
+      "id": "guarded_player",
+      "moveId": "mv_fs_l1",
+      "hitboxId": "mv_fs_l1_hb_blade",
+      "victim": {
+        "kind": "player"
+      },
+      "expect": {
+        "health": 5,
+        "poise": 0,
+        "poiseDamage": 0,
+        "stamina": 4.8,
+        "hurtMultiplier": 1
+      }
+    }
+  ]
+}

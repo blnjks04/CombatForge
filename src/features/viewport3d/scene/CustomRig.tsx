@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { clipTimeForMove, hasAnimWarp } from '../animTime';
 import { TimelineClipPlayer } from '../clipPlayer';
+import { inPlaceSpecFor } from '../../../lib/motion/inPlace';
 import { getDisplayFeel } from '../displayFeel';
 import { getMoveClip, type LoadedModel, useModelStore } from '../modelStore';
 
@@ -22,7 +23,8 @@ function CustomRigModel({ model }: { model: LoadedModel }) {
     const d = getDisplayFeel();
     const clip = getMoveClip(useModelStore.getState(), d.move);
     const warped = !!d.move && (hasAnimWarp(d.move) || !!d.move.clipBinding);
-    player.update(clip, d.frame, warped && clip ? clipTimeForMove(d.move, d.frame, clip.duration) : undefined);
+    // Phase 5: clipBinding.rootMotionBone plays the clip in place (its travel is in move.rootMotion).
+    player.update(clip, d.frame, warped && clip ? clipTimeForMove(d.move, d.frame, clip.duration) : undefined, inPlaceSpecFor(d.move, clip));
   }, MIXER_FRAME_PRIORITY);
 
   return <primitive object={model.scene} dispose={null} />;

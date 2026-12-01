@@ -1,0 +1,9 @@
+{"type":"header","format":"combatforge.trace.v1","engine":"UE 5.7.1","tickRate":60,"exportId":"cfx_example","scenario":"ARCHITECTURE 11.9 example 1, dummy takes the hit","startedAt":"2026-12-01T09:00:00Z"}
+{"type":"move_start","tick":0,"t":0.0,"actor":"player","exec":0,"moveId":"mv_ex1","montage":"/Game/Combat/AM_Ex1"}
+{"type":"cue","tick":6,"t":0.1001,"actor":"player","exec":0,"moveId":"mv_ex1","cueId":"sfx_swing","cueType":"sfx_swing","trigger":"frame"}
+{"type":"contact","tick":8,"t":0.1334,"actor":"player","exec":0,"moveId":"mv_ex1","frame":8,"hitboxId":"h1","victim":"dummy","blocked":false}
+{"type":"cue","tick":8,"t":0.1334,"actor":"player","exec":0,"moveId":"mv_ex1","cueId":"sfx_impact","cueType":"sfx_impact","trigger":"on_hit"}
+{"type":"hitstop_end","tick":15,"t":0.2502,"actor":"player","exec":0,"side":"attacker","subject":"player","contactTick":8,"heldTicks":6,"mode":"freeze"}
+{"type":"hitstop_end","tick":17,"t":0.2835,"actor":"player","exec":0,"side":"victim","subject":"dummy","contactTick":8,"startTick":8,"heldTicks":8,"mode":"freeze"}
+{"type":"move_end","tick":35,"t":0.5838,"actor":"player","exec":0,"moveId":"mv_ex1","frame":29,"reason":"finished"}
+{"type":"victim_actionable","tick":37,"t":0.6171,"actor":"player","exec":0,"victim":"dummy","contactTick":8,"reaction":"flinch"}

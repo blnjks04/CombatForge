@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
 import type {
   AnimSpeedSegment,
+  BaselineProfile,
+  BaselineRole,
   ChargeSettings,
   ClipBinding,
   ComboInput,
@@ -26,6 +28,7 @@ import type {
   WeaponArchetype,
 } from '../types/combat';
 import { CORRUPT_STORAGE_KEY, HISTORY_LIMIT, STORAGE_KEY, type PlaybackSpeed, type TabId } from '../lib/constants';
+import { removeProfile, setMoveRole, setWeaponBaseline, upsertProfile, type WeaponBaselinePatch } from '../lib/baseline/edit';
 import {
   cloneMoveWithNewIds,
   cloneWeaponWithNewIds,
@@ -288,6 +291,18 @@ export interface CombatState {
   replaceMove: (moveId: string, nextMove: MoveData, label?: string, opts?: MutateOptions) => boolean;
   /** Replaces many moves at once as ONE undo step. Unknown ids are skipped. Returns the number replaced. */
   applyMoveBatch: (label: string, edits: readonly MoveBatchEdit[]) => number;
+
+  // ------------------------------------------------------------ Phase 5: baseline (project.baseline, lib/baseline/edit)
+  /** Sets / clears (null) a weapon's baseline profile, intensity, tempo. One undo step; empty settings are pruned. */
+  setBaselineWeapon: (weaponId: string, patch: WeaponBaselinePatch, opts?: MutateOptions) => void;
+  /** Sets the baseline role of a move (`null` = inferred again). */
+  setBaselineMoveRole: (moveId: string, role: BaselineRole | null) => void;
+  /** Adds or replaces (same id) a stored custom / reference profile (sanitized). Returns its id. */
+  upsertBaselineProfile: (profile: BaselineProfile) => string;
+  /** Removes a stored profile and every weapon assignment to it. */
+  removeBaselineProfile: (profileId: string) => void;
+  /** Removes `project.baseline` (default table, inferred roles). */
+  clearBaseline: () => void;
 }
 
 // ----------------------------------------------------------------------------- helpers
@@ -1356,6 +1371,27 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     clearFeelOptions: () =>
       commit('Reset feel options', (d) => {
         if (d.feelOptions) delete d.feelOptions;
+      }),
+
+    // ------------------------------------------------------------ Phase 5: baseline
+    setBaselineWeapon: (weaponId, patch, opts) =>
+      commit('Edit baseline', (d) => setWeaponBaseline(d as CombatProject, weaponId, patch), opts),
+
+    setBaselineMoveRole: (moveId, role) => commit('Set baseline role', (d) => setMoveRole(d as CombatProject, moveId, role)),
+
+    upsertBaselineProfile: (profile) => {
+      let id = profile.id;
+      commit('Save baseline profile', (d) => {
+        id = upsertProfile(d as CombatProject, profile).id;
+      });
+      return id;
+    },
+
+    removeBaselineProfile: (profileId) => commit('Remove baseline profile', (d) => void removeProfile(d as CombatProject, profileId)),
+
+    clearBaseline: () =>
+      commit('Reset baseline', (d) => {
+        if (d.baseline) delete d.baseline;
       }),
 
     // ------------------------------------------------------------ v3: whole-move replacement (A/B swap, batch edit)

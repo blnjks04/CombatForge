@@ -1,0 +1,5 @@
+{"type":"header","format":"combatforge.trace.v1","engine":"UE 5.7.4","tickRate":60,"exportId":"cf1-98c5eac2b415b832","scenario":"heavy_whiff","startedAt":"2026-12-01T10:42:10.197Z"}
+{"type":"move_start","tick":0,"t":0,"actor":"player","exec":0,"moveId":"mv_fs_heavy"}
+{"type":"cue","tick":24,"t":0.4,"actor":"player","exec":0,"moveId":"mv_fs_heavy","cueId":"mv_fs_heavy_cue_swg1","cueType":"sfx_swing","trigger":"frame"}
+{"type":"cue","tick":35,"t":0.583333,"actor":"player","exec":0,"moveId":"mv_fs_heavy","cueId":"mv_fs_heavy_cue_swg2","cueType":"sfx_swing","trigger":"on_whiff"}
+{"type":"move_end","tick":79,"t":1.316667,"actor":"player","exec":0,"moveId":"mv_fs_heavy","frame":79,"reason":"finished"}

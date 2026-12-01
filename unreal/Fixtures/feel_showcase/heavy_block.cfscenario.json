@@ -1,0 +1,14 @@
+{
+  "format": "combatforge.scenario.v1",
+  "name": "heavy_block",
+  "exportId": "cf1-98c5eac2b415b832",
+  "victim": {
+    "mode": "block"
+  },
+  "contacts": "forced",
+  "steps": [
+    {
+      "moveId": "mv_fs_heavy"
+    }
+  ]
+}

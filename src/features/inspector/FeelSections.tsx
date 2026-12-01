@@ -21,6 +21,7 @@ import { isSoundCue } from '../feel/audioSynth';
 import { previewCue } from '../feel/cuePreview';
 import { markSelected } from '../timeline/selectionFocus';
 import { MiniNumberInput, RangeInputs, Section, legibleOnDark } from './ui';
+import { ExtractRootMotionButton } from './ExtractRootMotion';
 
 const st = () => useCombatStore.getState();
 const signed = (v: number, digits = 2) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`;
@@ -48,17 +49,20 @@ export function RootMotionSection({ move }: { move: MoveData }) {
       icon={<Footprints className="h-3 w-3" />}
       testId="rootmotion-editor"
       right={
-        <button
-          className="btn h-6 px-2"
-          data-testid="btn-add-rootmotion"
-          title="플레이헤드 위치에 루트 모션 구간 추가 (12f, 전진 0.5m)"
-          onClick={() => {
-            st().addRootMotionSegment(move.id);
-            markSelected('rootMotion');
-          }}
-        >
-          <Plus className="h-3 w-3" /> Add
-        </button>
+        <span className="flex items-center gap-1">
+          <ExtractRootMotionButton move={move} />
+          <button
+            className="btn h-6 px-2"
+            data-testid="btn-add-rootmotion"
+            title="플레이헤드 위치에 루트 모션 구간 추가 (12f, 전진 0.5m)"
+            onClick={() => {
+              st().addRootMotionSegment(move.id);
+              markSelected('rootMotion');
+            }}
+          >
+            <Plus className="h-3 w-3" /> Add
+          </button>
+        </span>
       }
     >
       <div className="flex items-stretch gap-2 rounded border border-forge-700 bg-forge-850 p-2" data-testid="rootmotion-total">

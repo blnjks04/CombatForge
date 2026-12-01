@@ -1,9 +1,10 @@
 import { AlertTriangle, BookOpen, ChevronDown, ChevronRight, Copy, Download, FileCode2, FolderDown, PackageOpen } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useActiveWeapon, useCombatStore } from '../../store/useCombatStore';
 import { copyText, downloadTextFile } from '../../lib/download';
 import { notify } from '../../lib/notify';
-import { EXPORT_TARGETS, generateExport } from './exporters';
+import { EXPORT_TARGETS, generateExportWith } from './exportersCore';
+import type { UEPluginFile } from './uePluginBundle';
 import type { ExportFile } from './exportCommon';
 import { IMPORT_GUIDES } from './importGuides';
 import { CodePreview } from './CodePreview';
@@ -28,15 +29,40 @@ const downloadName = (f: ExportFile) => f.filename.split('/').pop() ?? f.filenam
 const folderOf = (f: ExportFile) => (f.filename.includes('/') ? f.filename.slice(0, f.filename.lastIndexOf('/') + 1) : '');
 const lineCount = (text: string) => text.replace(/\r?\n$/, '').split('\n').length;
 
+/**
+ * The UE plugin source (Plugins/CombatForge/..., ~80 KB gzipped) is a separate chunk, fetched the first time the UE5
+ * target is shown. Until it arrives the file list has every other file; the plugin files are appended when it loads.
+ */
+let pluginCache: readonly UEPluginFile[] | null = null;
+function useUEPluginFiles(needed: boolean): readonly UEPluginFile[] {
+  const [files, setFiles] = useState<readonly UEPluginFile[]>(pluginCache ?? []);
+  useEffect(() => {
+    if (!needed || pluginCache) return;
+    let alive = true;
+    import('./uePluginBundle')
+      .then((m) => {
+        pluginCache = m.UE_PLUGIN_FILES;
+        if (alive) setFiles(pluginCache);
+      })
+      .catch((err) => notify('error', 'UE 플러그인 소스를 불러오지 못했습니다', err instanceof Error ? err.message : String(err), 5000));
+    return () => {
+      alive = false;
+    };
+  }, [needed]);
+  return pluginCache ?? files;
+}
+
 export function ExporterPanel({ errorCount }: { errorCount: number }) {
   const project = useCombatStore((s) => s.project);
   const activeWeapon = useActiveWeapon();
   const { target, scope, fileIndex, guideOpen, setTarget, setScope, setFileIndex, setGuideOpen } = useExportUiStore();
   const [downloading, setDownloading] = useState(false);
 
+  const uePluginFiles = useUEPluginFiles(target === 'ue5');
   const files = useMemo(
-    () => generateExport(target, project, scope === 'active' && activeWeapon ? { weaponIds: [activeWeapon.id] } : undefined),
-    [target, project, scope, activeWeapon],
+    () =>
+      generateExportWith(target, project, scope === 'active' && activeWeapon ? { weaponIds: [activeWeapon.id] } : undefined, uePluginFiles),
+    [target, project, scope, activeWeapon, uePluginFiles],
   );
   const index = Math.min(fileIndex, Math.max(0, files.length - 1));
   const file = files[index];

@@ -1,0 +1,26 @@
+{
+  "format": "combatforge.scenario.v1",
+  "name": "launch_geometry",
+  "exportId": "cf1-98c5eac2b415b832",
+  "victim": {
+    "mode": "hit"
+  },
+  "contacts": "geometry",
+  "steps": [
+    {
+      "moveId": "mv_fs_l1"
+    },
+    {
+      "moveId": "mv_fs_l2",
+      "linkId": "mv_fs_l1_lnk_light"
+    },
+    {
+      "moveId": "mv_fs_launcher",
+      "linkId": "mv_fs_l2_lnk_heavy_back"
+    },
+    {
+      "moveId": "mv_fs_finisher",
+      "linkId": "mv_fs_launcher_lnk_heavy"
+    }
+  ]
+}

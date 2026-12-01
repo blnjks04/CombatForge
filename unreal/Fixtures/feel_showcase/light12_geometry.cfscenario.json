@@ -1,0 +1,18 @@
+{
+  "format": "combatforge.scenario.v1",
+  "name": "light12_geometry",
+  "exportId": "cf1-98c5eac2b415b832",
+  "victim": {
+    "mode": "hit"
+  },
+  "contacts": "geometry",
+  "steps": [
+    {
+      "moveId": "mv_fs_l1"
+    },
+    {
+      "moveId": "mv_fs_l2",
+      "linkId": "mv_fs_l1_lnk_light"
+    }
+  ]
+}

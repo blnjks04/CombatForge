@@ -4,7 +4,7 @@ import { expect, tid } from './fixtures';
 
 /** Phase 4 Lab / playback E2E helpers (phase4-lab.spec.ts, phase4-a11y.spec.ts). */
 
-export type LabSection = 'conditions' | 'dummy' | 'duel' | 'display' | 'feel' | 'ab' | 'batch' | 'checklist';
+export type LabSection = 'conditions' | 'dummy' | 'duel' | 'display' | 'feel' | 'ab' | 'batch' | 'checklist' | 'baseline';
 
 /** Opens the Feel Lab drawer (if closed) on `section`. */
 export async function openLab(page: Page, section: LabSection): Promise<void> {

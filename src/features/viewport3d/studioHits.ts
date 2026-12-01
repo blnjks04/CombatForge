@@ -12,7 +12,7 @@ import type { DamageContext } from '../../lib/combatMath';
 import { computeHitDamage, computeHitPoise, lastFrame } from '../../lib/combatMath';
 import type { ContactEvent } from '../../lib/feelTimeline';
 import { DUMMY } from '../../lib/constants';
-import { DEFAULT_HURTBOX_ID, type HurtboxHit, testHitboxAgainstHurtboxes } from '../../lib/hurtbox';
+import { DEFAULT_HURTBOX_ID, type HurtboxHit, intersectHitboxHurtbox, placeHurtbox, testHitboxAgainstHurtboxes } from '../../lib/hurtbox';
 import { isTickDropped } from '../../lib/tickRate';
 import { type AttachFrameAt, type Capsule, getDummyCapsule, intersectHitboxCapsule } from './collision';
 import { hitboxInFrame } from './gizmoMath';
@@ -91,12 +91,15 @@ function toEvents(move: MoveData, ctx: DamageContext, raw: RawHit[], blocked: bo
   });
 }
 
+/** The dummy the Studio hit test aims at: its owner-space hurtboxes and where it stands in attacker space. */
+export type StudioHitTarget = Pick<StudioHitEnv, 'hurtboxes' | 'placement'>;
+
 /**
  * True for the pre-v3 target: only the implicit default body at the default dummy spot. Its hits
  * are tested with the legacy capsule (`getDummyCapsule`) so points / frames stay bit-identical
  * (placing the default volume by yaw 180 is equal up to float noise only).
  */
-function isLegacyTarget(env: StudioHitEnv): boolean {
+function isLegacyTarget(env: StudioHitTarget): boolean {
   const v = env.hurtboxes;
   const p = env.placement;
   return (
@@ -114,6 +117,34 @@ function legacyHit(hb: HitboxVolume, cap: Capsule, volume: StudioHitEnv['hurtbox
   return result.hit ? { volume, index: 0, result, damageMultiplier: 1 } : null;
 }
 
+export interface StudioHitTest {
+  /** The hit of a hitbox already placed in attacker space (root motion / attach applied), or null. */
+  test(placed: HitboxVolume): HurtboxHit | null;
+  /** Surface separation (m) of that hitbox from the nearest hurtbox: <= 0 overlaps (same geometry as `test`). */
+  distance(placed: HitboxVolume): number;
+}
+
+/**
+ * The Studio's per-frame hit test against `target` (pure; used by `computeHitAnalysis` and by the engine-trace
+ * geometry prediction): the legacy capsule for the implicit default body at the default dummy spot (bit-identical to
+ * the pre-v3 test), else `testHitboxAgainstHurtboxes` at the target's placement.
+ */
+export function createStudioHitTest(target: StudioHitTarget): StudioHitTest {
+  const legacyCap = isLegacyTarget(target) ? getDummyCapsule() : null;
+  return {
+    test(placed) {
+      if (legacyCap) return legacyHit(placed, legacyCap, target.hurtboxes[0]);
+      return testHitboxAgainstHurtboxes(placed, target.hurtboxes, target.placement).best;
+    },
+    distance(placed) {
+      if (legacyCap) return intersectHitboxCapsule(placed, legacyCap).distance;
+      let d = Infinity;
+      for (const v of target.hurtboxes) d = Math.min(d, intersectHitboxHurtbox(placed, placeHurtbox(v, target.placement)).distance);
+      return d;
+    },
+  };
+}
+
 /**
  * Hits of `move` against the dummy hurtboxes of `env`. `frames(hb)` returns per-frame WORLD frames
  * (root motion / targeting × bone attach); undefined = the hitbox is static in attacker space.
@@ -129,7 +160,7 @@ export function computeHitAnalysis(
   const fps = Number.isFinite(env.fps) && env.fps > 0 ? Math.min(60, env.fps) : 60;
   const sampling: HitSampling = { fps, step: 60 / fps, sweep: env.sweep, frameDropPct: env.frameDropPct, frames: evalFrames };
 
-  const legacyCap = isLegacyTarget(env) ? getDummyCapsule() : null;
+  const hitTest = createStudioHitTest(env);
   const refRaw: RawHit[] = [];
   const curRaw: RawHit[] = [];
   for (const hb of move.hitboxes) {
@@ -139,9 +170,7 @@ export function computeHitAnalysis(
     const at = frames?.(hb);
     const testAt = (f: number): HurtboxHit | null => {
       const m = at ? at(f) : null;
-      const placed = m ? hitboxInFrame(hb, m) : hb;
-      if (legacyCap) return legacyHit(placed, legacyCap, env.hurtboxes[0]);
-      return testHitboxAgainstHurtboxes(placed, env.hurtboxes, env.placement).best;
+      return hitTest.test(m ? hitboxInFrame(hb, m) : hb);
     };
     // Static hitboxes (no per-frame transform) are tested once (the pre-v3 fast path).
     const staticHit = at ? undefined : testAt(start);

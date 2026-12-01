@@ -52,7 +52,7 @@ import {
   setDuelLabOptions,
   stepDuel,
 } from './duelEngine';
-import { type DuelBot, botInput, createBot } from './duelBot';
+import { type DuelBot, botInput, botSeedFor, createBot } from './duelBot';
 import { type DuelEvent, publishDuelEvents } from './duelEvents';
 import { type PatternPhase, isInParryWindow } from './patternMath';
 import { hasWindowAtFrame } from '../../lib/combatMath';
@@ -308,7 +308,7 @@ function now(): number {
 
 function makeBot(): DuelBot {
   const ui = useDuelStore.getState();
-  return createBot({ accuracy: ui.botAccuracy, seed: ui.seed * 7919 + 13 });
+  return createBot({ accuracy: ui.botAccuracy, seed: botSeedFor(ui.seed) });
 }
 
 /** The engine's Lab conditions from the lab store (+ the duel's own training guard toggle). */

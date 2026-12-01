@@ -1,0 +1,26 @@
+{
+  "format": "combatforge.scenario.v1",
+  "name": "whirl_route_hit",
+  "exportId": "cf1-98c5eac2b415b832",
+  "victim": {
+    "mode": "hit"
+  },
+  "contacts": "forced",
+  "steps": [
+    {
+      "moveId": "mv_fs_l1"
+    },
+    {
+      "moveId": "mv_fs_l2",
+      "linkId": "mv_fs_l1_lnk_light"
+    },
+    {
+      "moveId": "mv_fs_l3",
+      "linkId": "mv_fs_l2_lnk_light"
+    },
+    {
+      "moveId": "mv_fs_whirl",
+      "linkId": "mv_fs_l3_lnk_light"
+    }
+  ]
+}
