@@ -4,7 +4,8 @@ import { getLinkStartFrame } from '../../lib/combatMath';
 import { notify } from '../../lib/notify';
 import { useCombatStore } from '../../store/useCombatStore';
 import type { ComboInput, ComboLink, MoveData, WeaponArchetype } from '../../types/combat';
-import { MiniNumberInput } from '../inspector/ui';
+import { MiniNumberInput, legibleOnDark } from '../inspector/ui';
+import { LinkFeelFields } from './LinkFeelFields';
 
 const st = () => useCombatStore.getState();
 
@@ -42,18 +43,18 @@ export function EdgeEditor({
     >
       <div className="flex items-center gap-1.5">
         <span className="section-title">Combo link</span>
-        <span className="text-[10px] text-forge-400">Del 키로 삭제</span>
+        <span className="text-[11px] text-forge-400">Del 키로 삭제</span>
         <button className="btn btn-ghost btn-icon ml-auto h-6 w-6" title="선택 해제" aria-label="Close link editor" onClick={onClose}>
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
       <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-        <button className="min-w-0 truncate hover:text-ember-300" title="소스 모션 선택" onClick={() => st().selectMove(source.id)}>
+        <button className="min-h-6 min-w-0 truncate rounded hover:text-ember-300" title="소스 모션 선택" onClick={() => st().selectMove(source.id)}>
           {source.name}
         </button>
         <ArrowRight className="h-3.5 w-3.5 shrink-0" style={{ color: meta.color }} />
         <button
-          className="min-w-0 truncate hover:text-ember-300"
+          className="min-h-6 min-w-0 truncate rounded hover:text-ember-300"
           title="대상 모션 선택"
           onClick={() => target && st().selectMove(target.id)}
         >
@@ -68,7 +69,7 @@ export function EdgeEditor({
           <select
             id="edge-input"
             className="input font-semibold"
-            style={{ color: meta.color }}
+            style={{ color: legibleOnDark(meta.color) }}
             value={link.input}
             data-testid="edge-input-select"
             onChange={(e) => setInput(e.target.value as ComboInput)}
@@ -109,6 +110,12 @@ export function EdgeEditor({
           </div>
         </div>
       </div>
+      <LinkFeelFields
+        source={source}
+        link={link}
+        target={target}
+        ids={{ condition: 'edge-condition-select', blend: 'edge-blend-input', direction: 'edge-direction-select', kind: 'edge-link-class' }}
+      />
       <div className="flex items-center gap-2 text-[11px] text-forge-300">
         <span className="num">
           전환: 소스 <b className="text-slate-200">f{effective}</b> / {source.totalFrames}f

@@ -43,7 +43,7 @@
  *     hyper_armor window -> armored trade (takes damage, keeps acting) | otherwise -> unsafe hit.
  *   The player is never interrupted (pure pressure measurement), damage taken is only tallied.
  */
-import type { CombatProject, EnemyProfile, MoveData, PlayerStats, WeaponArchetype } from '../../types/combat';
+import type { CombatProject, EnemyProfile, FeelOptions, MoveData, PlayerStats, WeaponArchetype } from '../../types/combat';
 import {
   computeHitDamage,
   computeHitPoise,
@@ -56,6 +56,10 @@ import {
   hasWindowAtFrame,
 } from '../../lib/combatMath';
 import { DEFAULT_FPS } from '../../lib/constants';
+import { canTakeLinkAt, mergeHitState, type HitState } from '../../lib/hitFeel';
+import { buildFeelTimeline, hasSlowMoCue, realTimeOf, type ContactEvent } from '../../lib/feelTimeline';
+import { applyChargeLevel, computeMoveFeel, isGuardedHit, linkHasCondition } from './simFeelCore';
+import type { RiskLevel } from '../../lib/tickRate';
 
 // ============================================================================ types
 
@@ -74,6 +78,22 @@ export interface SimInput {
   staminaRegenMode?: StaminaRegenMode;
   /** Skip samples and events (used for batch sweeps). Default false. */
   lean?: boolean;
+  // ---- Phase 4 hit-feel rules (all default off = the legacy sim, bit-identical)
+  /**
+   * Count hitstop and slow-mo as real time: every contact holds the attacker
+   * `resolveHitstop(move, feel).attackerFrames` ticks (slow mode: advances `slowScale` frames per tick)
+   * and slow_mo cues slow the move down (× FeelOptions.slowMoScale), so moves, links and the route cycle
+   * get longer in real time while the world (enemy cadence, stamina regen, poise decay) keeps running.
+   * The clock is THE feel timeline (`buildFeelTimeline` + `realTimeOf`, the figure the Studio "real time"
+   * readout shows); a slow-mo still running at a link hand-over does not slow the next move. Default false.
+   */
+  countHitstop?: boolean;
+  /** Project FeelOptions (hitstopScale) used with countHitstop. */
+  feel?: FeelOptions | null;
+  /** Share 0..1 of hits the dummy guards (deterministic, evenly spread). Guarded hits deal no damage / poise. Default 0. */
+  guardShare?: number;
+  /** Charge level 0..1 applied to moves with `charge` (see simFeelCore.applyChargeLevel). Default 0. */
+  chargeLevel?: number;
 }
 
 export type StaminaRegenMode = 'after_action' | 'after_spend';
@@ -86,7 +106,7 @@ export interface SimSample {
   enemyPoise: number;
 }
 
-export type SimEventType = 'hit' | 'poise_break' | 'stamina_out' | 'enemy_attack' | 'kill';
+export type SimEventType = 'hit' | 'poise_break' | 'stamina_out' | 'enemy_attack' | 'kill' | 'guarded';
 export type EnemyAttackOutcome = 'evaded' | 'dodgeable' | 'armored' | 'unsafe';
 
 export interface SimEvent {
@@ -143,6 +163,16 @@ export interface SimResult {
   dodgeSafety: DodgeSafety;
   samples: SimSample[];
   events: SimEvent[];
+  /** Phase 4: hits the dummy guarded (no damage / poise; only with guardShare > 0). */
+  guardedHits: number;
+  /** Phase 4: seconds the attacker spent in hitstop (only with countHitstop). */
+  hitstopSec: number;
+  /** Phase 4: extra seconds caused by slow_mo cues in the completed executions (only with countHitstop). */
+  slowMoSec: number;
+  /** Phase 4: executions whose link to the next step was blocked by a cancel condition (the step played to its end). */
+  conditionBlocks: number;
+  /** True when any Phase 4 rule changed the plan (hitstop / guard / charge / conditional link). */
+  feelRules: boolean;
 }
 
 // ============================================================================ helpers
@@ -170,21 +200,32 @@ export function getPrimaryRoute(weapon: WeaponArchetype): { routeId: string | nu
 
 const num = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
 
-interface PlannedHit {
+export interface PlannedHit {
+  /** Local frame (legacy) or local real tick (countHitstop) the hit lands on. */
   frame: number;
   damage: number;
   poise: number;
+  /** Phase 4: the dummy guarded this hit (damage / poise are 0). */
+  blocked?: boolean;
 }
 
-interface PlannedStep {
+export interface PlannedStep {
   move: MoveData;
-  /** Frames played before the next step starts. */
+  /** Frames played before the next step starts (real ticks when hitstop is counted). */
   framesUsed: number;
   /** Hits that land within framesUsed, sorted by frame. */
   hits: PlannedHit[];
   stamina: number;
   /** Per local frame: 0 = committed, 1 = dodge_cancel, 2 = iframe, 3 = hyper_armor. */
   frameState: Uint8Array;
+  /** Phase 4: move frames before the transition (= framesUsed unless hitstop is counted). */
+  moveFramesUsed?: number;
+  /** Phase 4: 1 on the local ticks the attacker is held by hitstop. */
+  held?: Uint8Array;
+  /** Phase 4: extra ticks of this execution caused by slow_mo cues (`MoveRealTime.slowMoTicks`). */
+  slowMoTicks?: number;
+  /** Phase 4: the link to the next step exists but its condition blocked it (the step plays to its end). */
+  linkBlocked?: boolean;
 }
 
 const FS_COMMIT = 0;
@@ -200,6 +241,27 @@ export interface RoutePlan {
 }
 
 /** Resolves a route into playable steps (link timing, landing hits, per-frame defensive state). */
+/**
+ * Per-frame state of a move (0 = committed, 1 = dodge_cancel, 2 = iframe, 3 = hyper_armor; iframe wins,
+ * then dodge cancel, then armor) for frames 0..n-1, cached per move object: the scaling / comparison
+ * sweeps run dozens of sims of the same moves per edit.
+ */
+const frameStateCache = new WeakMap<MoveData, Uint8Array>();
+function moveFrameStates(move: MoveData, n: number): Uint8Array {
+  const hit = frameStateCache.get(move);
+  if (hit && hit.length >= n) return hit;
+  const len = Math.max(n, Math.max(1, Math.round(num(move.totalFrames, 1))));
+  const out = new Uint8Array(len);
+  for (let f = 0; f < len; f++) {
+    if (hasWindowAtFrame(move, 'iframe', f)) out[f] = FS_IFRAME;
+    else if (hasWindowAtFrame(move, 'dodge_cancel', f)) out[f] = FS_DODGE;
+    else if (hasWindowAtFrame(move, 'hyper_armor', f)) out[f] = FS_ARMOR;
+    else out[f] = FS_COMMIT;
+  }
+  frameStateCache.set(move, out);
+  return out;
+}
+
 export function planRoute(weapon: WeaponArchetype, routeMoveIds: string[], ctx: { enemy: EnemyProfile; player: PlayerStats }): RoutePlan {
   const byId = new Map(weapon.moves.map((m) => [m.id, m]));
   const moves = routeMoveIds.map((id) => byId.get(id)).filter((m): m is MoveData => !!m);
@@ -224,18 +286,169 @@ export function planRoute(weapon: WeaponArchetype, routeMoveIds: string[], ctx: 
       });
     }
     hits.sort((a, b) => a.frame - b.frame);
-    const frameState = new Uint8Array(framesUsed);
-    for (let f = 0; f < framesUsed; f++) {
-      if (hasWindowAtFrame(move, 'iframe', f)) frameState[f] = FS_IFRAME;
-      else if (hasWindowAtFrame(move, 'dodge_cancel', f)) frameState[f] = FS_DODGE;
-      else if (hasWindowAtFrame(move, 'hyper_armor', f)) frameState[f] = FS_ARMOR;
-      else frameState[f] = FS_COMMIT;
-    }
+    const frameState = moveFrameStates(move, framesUsed).slice(0, framesUsed);
     steps.push({ move, framesUsed, hits, stamina: Math.max(0, num(move.staminaCost)), frameState });
     cycleFrames += framesUsed;
   }
   const fps = moves[0]?.fps && moves[0].fps > 0 ? moves[0].fps : DEFAULT_FPS;
   return { steps, fps, cycleFrames, brokenAt };
+}
+
+// ============================================================================ Phase 4 planner
+
+export interface FeelPlanOptions {
+  countHitstop?: boolean;
+  feel?: FeelOptions | null;
+  guardShare?: number;
+  chargeLevel?: number;
+}
+
+/**
+ * Route planner with the Phase 4 rules. A step is planned per guard pattern of its hits
+ * (memoized), because an on-hit-only link is only taken when an unguarded hit landed before it.
+ */
+export interface FeelPlanner {
+  /** Number of playable steps. */
+  count: number;
+  fps: number;
+  brokenAt: number | null;
+  /** Plays step `index` when the run has already landed `hitSeq` hits (decides which hits are guarded). */
+  step(index: number, hitSeq: number): PlannedStep;
+  /** One route cycle starting with hit 0 (used for the static stats and the cycle length). */
+  firstCycle: RoutePlan;
+  /** The moves as executed (charge applied). */
+  moves: MoveData[];
+}
+
+/** True when the options switch on any Phase 4 sim rule for this route (else the legacy planner is used). */
+export function feelRulesActive(weapon: WeaponArchetype, routeMoveIds: string[], opts: FeelPlanOptions): boolean {
+  if (opts.countHitstop || (opts.guardShare ?? 0) > 0) return true;
+  const byId = new Map(weapon.moves.map((m) => [m.id, m]));
+  const moves = routeMoveIds.map((id) => byId.get(id)).filter((m): m is MoveData => !!m);
+  if ((opts.chargeLevel ?? 0) > 0 && moves.some((m) => !!m.charge)) return true;
+  for (let i = 0; i + 1 < moves.length; i++) {
+    const link = findLink(moves[i], moves[i + 1].id);
+    if (link && linkHasCondition(moves[i], link)) return true;
+  }
+  return false;
+}
+
+export function createFeelPlanner(
+  weapon: WeaponArchetype,
+  routeMoveIds: string[],
+  ctx: { enemy: EnemyProfile; player: PlayerStats },
+  opts: FeelPlanOptions,
+): FeelPlanner {
+  const byId = new Map(weapon.moves.map((m) => [m.id, m]));
+  const chargeLevel = Math.max(0, Math.min(1, num(opts.chargeLevel ?? 0)));
+  const guardShare = Math.max(0, Math.min(1, num(opts.guardShare ?? 0)));
+  const moves = routeMoveIds
+    .map((id) => byId.get(id))
+    .filter((m): m is MoveData => !!m)
+    .map((m) => applyChargeLevel(m, chargeLevel));
+  const fps = moves[0]?.fps && moves[0].fps > 0 ? moves[0].fps : DEFAULT_FPS;
+  let brokenAt: number | null = null;
+  const links = moves.map((m, i) => {
+    const next = moves[i + 1];
+    const link = next ? findLink(m, next.id) : null;
+    if (next && !link && brokenAt === null) brokenAt = i;
+    return link;
+  });
+  // static per-step data
+  const base = moves.map((move) => {
+    const total = Math.max(1, Math.round(num(move.totalFrames, 1)));
+    const hits = move.hitboxes
+      .map((hb) => ({
+        frame: Math.max(0, Math.round(num(hb.startFrame))),
+        damage: num(computeHitDamage(move, hb, ctx)),
+        poise: num(computeHitPoise(move, hb)),
+        hitboxId: hb.id,
+      }))
+      .sort((a, b) => a.frame - b.frame);
+    return { move, total, hits, slowMo: hasSlowMoCue(move) };
+  });
+  const memo = new Map<string, PlannedStep>();
+
+  const build = (i: number, flags: boolean[]): PlannedStep => {
+    const { move, total, hits: all, slowMo } = base[i];
+    const link = links[i];
+    let framesUsed = total;
+    let linkBlocked = false;
+    if (link) {
+      if (!linkHasCondition(move, link)) framesUsed = getLinkStartFrame(move, link);
+      else {
+        let found = -1;
+        for (let c = 1; c <= total && found < 0; c++) {
+          let state: HitState = 'none';
+          for (let k = 0; k < all.length && all[k].frame < c; k++) state = mergeHitState(state, flags[k] ? 'blocked' : 'hit');
+          if (canTakeLinkAt(move, link, c, state)) found = c;
+        }
+        if (found > 0) framesUsed = found;
+        else linkBlocked = true;
+      }
+    }
+    const hits: PlannedHit[] = [];
+    const contacts: ContactEvent[] = [];
+    all.forEach((h, k) => {
+      if (h.frame >= framesUsed) return;
+      hits.push(flags[k] ? { frame: h.frame, damage: 0, poise: 0, blocked: true } : { frame: h.frame, damage: h.damage, poise: h.poise });
+      contacts.push({ frame: h.frame, hitboxId: h.hitboxId, blocked: flags[k] });
+    });
+    const states = moveFrameStates(move, Math.max(total, framesUsed));
+    const stateAt = (f: number) => states[f];
+    const stamina = Math.max(0, num(move.staminaCost));
+    if (!opts.countHitstop) {
+      const frameState = new Uint8Array(framesUsed);
+      for (let f = 0; f < framesUsed; f++) frameState[f] = stateAt(f);
+      return { move, framesUsed, hits, stamina, frameState, moveFramesUsed: framesUsed, linkBlocked };
+    }
+    // real time = the feel timeline of this execution (hitstop + slow-mo), cut at the link hand-over
+    const tlOpts = { feel: opts.feel, effects: false } as const;
+    const tl = buildFeelTimeline(move, contacts, tlOpts);
+    const rt = realTimeOf(tl, slowMo ? buildFeelTimeline(move, contacts, { ...tlOpts, slowMo: false }) : null, framesUsed);
+    const ticks = Math.max(1, rt.realTicks);
+    const frameState = new Uint8Array(ticks);
+    const held = new Uint8Array(ticks);
+    for (let t = 0; t < ticks; t++) {
+      const tk = tl.ticks[Math.min(t, tl.ticks.length - 1)];
+      frameState[t] = stateAt(Math.min(total - 1, Math.floor(tk.frame + 1e-9)));
+      if (t > 0 && tk.hitstop.active) held[t] = 1;
+    }
+    // contacts are resolved in frame order (same order as `hits`); one per hitbox id
+    const used = new Set<number>();
+    const tickHits = hits.map((h, k) => {
+      const id = contacts[k].hitboxId;
+      const ri = tl.contacts.findIndex((c, j) => !used.has(j) && c.frame === h.frame && c.hitboxId === id);
+      if (ri >= 0) used.add(ri);
+      const tick = ri >= 0 ? tl.contacts[ri].tick : tl.ticks.find((tk) => tk.frame >= h.frame - 1e-9)?.tick ?? ticks - 1;
+      return { ...h, frame: Math.min(ticks - 1, tick) };
+    });
+    return { move, framesUsed: ticks, hits: tickHits, stamina, frameState, moveFramesUsed: framesUsed, held, slowMoTicks: rt.slowMoTicks, linkBlocked };
+  };
+
+  const step = (i: number, hitSeq: number): PlannedStep => {
+    const n = base[i].hits.length;
+    const flags: boolean[] = [];
+    for (let k = 0; k < n; k++) flags.push(isGuardedHit(hitSeq + k, guardShare));
+    const key = `${i}:${flags.map((b) => (b ? 1 : 0)).join('')}`;
+    let s = memo.get(key);
+    if (!s) {
+      s = build(i, flags);
+      memo.set(key, s);
+    }
+    return s;
+  };
+
+  const steps: PlannedStep[] = [];
+  let seq = 0;
+  let cycleFrames = 0;
+  for (let i = 0; i < moves.length; i++) {
+    const s = step(i, seq);
+    seq += s.hits.length;
+    steps.push(s);
+    cycleFrames += s.framesUsed;
+  }
+  return { count: moves.length, fps, brokenAt, step, firstCycle: { steps, fps, cycleFrames, brokenAt }, moves };
 }
 
 /** Longest committed run (route looped) and safe fraction over one route cycle. */
@@ -280,7 +493,14 @@ export function simulateCombat(input: SimInput): SimResult {
   const resumeThreshold = Math.max(0, num(input.staminaResumeThreshold ?? 0));
   const regenAfterAction = (input.staminaRegenMode ?? 'after_action') === 'after_action';
 
-  const plan = planRoute(weapon, routeMoveIds, { enemy, player });
+  const feelOpts: FeelPlanOptions = {
+    countHitstop: !!input.countHitstop,
+    feel: input.feel,
+    guardShare: input.guardShare,
+    chargeLevel: input.chargeLevel,
+  };
+  const planner = feelRulesActive(weapon, routeMoveIds, feelOpts) ? createFeelPlanner(weapon, routeMoveIds, { enemy, player }, feelOpts) : null;
+  const plan = planner ? planner.firstCycle : planRoute(weapon, routeMoveIds, { enemy, player });
   const fps = plan.fps;
   const totalFrames = Math.round(durationSec * fps);
 
@@ -315,6 +535,14 @@ export function simulateCombat(input: SimInput): SimResult {
   let totalHits = 0;
   let movesExecuted = 0;
   let idleFrames = 0;
+  // Phase 4 counters (stay 0 on the legacy path)
+  let hitSeq = 0;
+  let guardedHits = 0;
+  let hitstopTicks = 0;
+  let slowMoTicks = 0;
+  let conditionBlocks = 0;
+  /** The step being played (legacy: plan.steps[stepIdx]). */
+  let cur: PlannedStep | null = null;
 
   let stepIdx = 0; // next / current route step
   let playing = false;
@@ -361,11 +589,13 @@ export function simulateCombat(input: SimInput): SimResult {
 
     // 1) start the next move when free
     if (!empty && !playing) {
-      const step = steps[stepIdx];
+      const step = planner ? planner.step(stepIdx, hitSeq) : steps[stepIdx];
       const canStart = blocked ? stamina > resumeThreshold && stamina > 0 : stamina > 0;
       if (canStart) {
         blocked = false;
         playing = true;
+        cur = step;
+        if (step.linkBlocked) conditionBlocks++;
         localFrame = 0;
         hitCursor = 0;
         movesExecuted++;
@@ -384,10 +614,17 @@ export function simulateCombat(input: SimInput): SimResult {
     // 2) land hits of the playing move at this local frame
     let curStep: PlannedStep | null = null;
     if (playing) {
-      curStep = steps[stepIdx];
+      curStep = cur ?? steps[stepIdx];
       const hits = curStep.hits;
+      if (curStep.held && curStep.held[localFrame]) hitstopTicks++;
       while (hitCursor < hits.length && hits[hitCursor].frame === localFrame) {
         const h = hits[hitCursor++];
+        hitSeq++;
+        if (h.blocked) {
+          guardedHits++;
+          if (!lean) events.push({ t: round4(f / fps), type: 'guarded', moveId: curStep.move.id, value: 0 });
+          continue;
+        }
         cumulativeDamage += h.damage;
         totalHits++;
         if (!lean) events.push({ t: round4(f / fps), type: 'hit', moveId: curStep.move.id, value: round4(h.damage) });
@@ -439,7 +676,9 @@ export function simulateCombat(input: SimInput): SimResult {
     if (playing && curStep) {
       localFrame++;
       if (localFrame >= curStep.framesUsed) {
+        slowMoTicks += curStep.slowMoTicks ?? 0;
         playing = false;
+        cur = null;
         stepIdx = (stepIdx + 1) % steps.length;
         if (spendingActive) {
           spendingActive = false;
@@ -497,15 +736,25 @@ export function simulateCombat(input: SimInput): SimResult {
     },
     samples,
     events,
+    guardedHits,
+    hitstopSec: hitstopTicks / fps,
+    slowMoSec: slowMoTicks / fps,
+    conditionBlocks,
+    feelRules: planner !== null,
   };
 }
 
 // ============================================================================ weapon comparison
 
-export interface SweepOptions {
+export interface SweepOptions extends FeelPlanOptions {
   durationSec?: number;
   staminaResumeThreshold?: number;
   staminaRegenMode?: StaminaRegenMode;
+}
+
+/** The Phase 4 rule options of a sweep (undefined values keep the legacy sim). */
+function feelSweep(o: FeelPlanOptions): FeelPlanOptions {
+  return { countHitstop: o.countHitstop, feel: o.feel, guardShare: o.guardShare, chargeLevel: o.chargeLevel };
 }
 
 export interface CompareOptions extends SweepOptions {
@@ -552,6 +801,7 @@ export function compareWeapons(
       staminaResumeThreshold: opts.staminaResumeThreshold,
       staminaRegenMode: opts.staminaRegenMode,
       lean: true,
+      ...feelSweep(opts),
     });
     return {
       id: weapon.id,
@@ -640,6 +890,7 @@ export function computeScalingCurves(
     staminaResumeThreshold: opts.staminaResumeThreshold,
     staminaRegenMode: opts.staminaRegenMode,
     lean: true,
+    ...feelSweep(opts),
   };
   const attackPower = rangeValues(opts.attackPower ?? DEFAULT_ATTACK_RANGE).map((ap) => {
     const r = simulateCombat({ ...base, player: { ...player, attackPower: ap } });
@@ -677,21 +928,67 @@ export interface MoveEfficiencyRow {
   activeFrames: number;
   /** Fraction of the move's frames covered by dodge_cancel or iframe. */
   safety: number;
+  // ---- Phase 4 (lib/frameAdvantage, lib/tickRate; null = unknown, never invented)
+  /** On-hit advantage (ticks); null without an authored hit reaction. */
+  onHitAdv: number | null;
+  onBlockAdv: number | null;
+  /** Hit-confirm verdict vs the human reaction time. */
+  confirm: 'ok' | 'tight' | 'none';
+  confirmTicks: number | null;
+  /** Full move incl. attacker hitstop on every predicted contact (seconds). */
+  realSeconds: number;
+  /** Worst-case 30 fps risk with discrete hit checks. */
+  risk30: RiskLevel;
+  risk30Reasons: string[];
 }
 
-export function computeMoveEfficiency(weapon: WeaponArchetype, enemy: EnemyProfile, player: PlayerStats): MoveEfficiencyRow[] {
+export interface MoveEfficiencyOptions {
+  feel?: FeelOptions | null;
+  /** Human reaction time for the hit-confirm verdict (frames). Default 13. */
+  humanReactionFrames?: number;
+}
+
+interface MoveTiming {
+  startupFrames: number;
+  safeFrames: number;
+  feel: ReturnType<typeof computeMoveFeel>;
+}
+/**
+ * Per-move analysis that does not depend on the enemy / player (frame advantage, hit confirm, real
+ * time, 30 fps risk, startup, safe frames), cached per move object (immer keeps an unedited move's
+ * identity), so editing an enemy / player stat or another move only recomputes the damage columns.
+ */
+const moveTimingCache = new WeakMap<MoveData, { key: string; value: MoveTiming }>();
+const moveTimingKey = (opts: MoveEfficiencyOptions) => JSON.stringify([opts.feel ?? null, opts.humanReactionFrames ?? null]);
+function moveTiming(move: MoveData, key: string, opts: MoveEfficiencyOptions): MoveTiming {
+  const hit = moveTimingCache.get(move);
+  if (hit && hit.key === key) return hit.value;
+  const total = Math.max(1, Math.round(num(move.totalFrames, 1)));
+  const firstActive = firstWindowStart(move, 'active');
+  const firstHitbox = move.hitboxes.length ? Math.min(...move.hitboxes.map((h) => h.startFrame)) : null;
+  const startupFrames = Math.max(0, firstActive ?? firstHitbox ?? coveredFrameCount(move, 'startup'));
+  let safeFrames = 0;
+  for (let f = 0; f < total; f++) {
+    if (hasWindowAtFrame(move, 'dodge_cancel', f) || hasWindowAtFrame(move, 'iframe', f)) safeFrames++;
+  }
+  const value = { startupFrames, safeFrames, feel: computeMoveFeel(move, opts) };
+  moveTimingCache.set(move, { key, value });
+  return value;
+}
+
+export function computeMoveEfficiency(
+  weapon: WeaponArchetype,
+  enemy: EnemyProfile,
+  player: PlayerStats,
+  opts: MoveEfficiencyOptions = {},
+): MoveEfficiencyRow[] {
+  const feelKey = moveTimingKey(opts);
   return weapon.moves.map((move) => {
     const total = Math.max(1, Math.round(num(move.totalFrames, 1)));
     const out = computeMoveOutput(move, { enemy, player });
     const seconds = framesToSeconds(total, move.fps);
     const stamina = Math.max(0, num(move.staminaCost));
-    const firstActive = firstWindowStart(move, 'active');
-    const firstHitbox = move.hitboxes.length ? Math.min(...move.hitboxes.map((h) => h.startFrame)) : null;
-    const startupFrames = Math.max(0, firstActive ?? firstHitbox ?? coveredFrameCount(move, 'startup'));
-    let safeFrames = 0;
-    for (let f = 0; f < total; f++) {
-      if (hasWindowAtFrame(move, 'dodge_cancel', f) || hasWindowAtFrame(move, 'iframe', f)) safeFrames++;
-    }
+    const { startupFrames, safeFrames, feel } = moveTiming(move, feelKey, opts);
     return {
       moveId: move.id,
       name: move.name,
@@ -706,6 +1003,13 @@ export function computeMoveEfficiency(weapon: WeaponArchetype, enemy: EnemyProfi
       startupFrames,
       activeFrames: coveredFrameCount(move, 'active'),
       safety: safeFrames / total,
+      onHitAdv: feel.onHitAdv,
+      onBlockAdv: feel.onBlockAdv,
+      confirm: feel.confirm,
+      confirmTicks: feel.confirmTicks,
+      realSeconds: framesToSeconds(feel.realFrames, move.fps),
+      risk30: feel.risk30,
+      risk30Reasons: feel.risk30Reasons,
     };
   });
 }

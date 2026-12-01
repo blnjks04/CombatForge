@@ -3,8 +3,9 @@ import { useFrame } from '@react-three/fiber';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DataTexture, type Points, PointsMaterial, RGBAFormat } from 'three';
 import type { Vec3 } from '../../../types/combat';
 import { FEEDBACK_CUE_META } from '../../../lib/constants';
-import { useActiveMove, useCombatStore } from '../../../store/useCombatStore';
+import { useActiveMove } from '../../../store/useCombatStore';
 import { createAttachFrames } from '../attachSampler';
+import { getDisplayFeel } from '../displayFeel';
 import { SPARK_PARTICLES, activeSparkBursts, layoutSparkBursts, sparkParticlePosition } from '../cueSparks';
 import { selectUsesCustomRig, useModelStore } from '../modelStore';
 import { useHitEvents, useMoveWeapon } from '../useViewportData';
@@ -88,7 +89,7 @@ export function CueSparks() {
   const c = useMemo(() => new Color(), []);
 
   useFrame(() => {
-    const frame = useCombatStore.getState().currentFrame;
+    const frame = getDisplayFeel().frameInt;
     const list = burstsRef.current;
     if (last.current.frame === frame && last.current.bursts === list) return;
     last.current = { frame, bursts: list };

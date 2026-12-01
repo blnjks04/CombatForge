@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Object3D } from 'three';
 import { createEmptyProject } from '../../lib/factories';
@@ -12,10 +12,17 @@ const active = () => selectActiveMove(st())!;
 describe('Inspector: root motion editor', () => {
   beforeEach(() => resetCombatStore(createEmptyProject('Test')));
 
-  it('adds a segment at the playhead, edits fields (one undo step per field burst) and shows the total', () => {
+  // The store coalesces same-key edits by WALL CLOCK (COALESCE_MS = 800). Under full-suite load a
+  // GC / CPU stall between two fireEvents split the burst into two undo steps (seen once). Pin the
+  // clock for the burst so the test checks the coalescing rule itself, not the machine's speed. This
+  // is also the file's first (cold) render, hence the longer timeout.
+  afterEach(() => vi.restoreAllMocks());
+
+  it('adds a segment at the playhead, edits fields (one undo step per field burst) and shows the total', { timeout: 20_000 }, () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     render(<InspectorPanel />);
     expect(screen.getByTestId('rootmotion-editor')).toBeInTheDocument();
-    st().setCurrentFrame(6);
+    act(() => st().setCurrentFrame(6));
     fireEvent.click(screen.getByTestId('btn-add-rootmotion'));
     const seg = active().rootMotion![0];
     expect(seg.startFrame).toBe(6);

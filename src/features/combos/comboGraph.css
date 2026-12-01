@@ -30,8 +30,11 @@
   overflow: hidden;
 }
 
+/* readable (≥ 4.5:1) and a 24px-tall target */
 .react-flow.cf-flow .react-flow__attribution a {
-  color: #56637e;
+  display: inline-block;
+  padding: 5px 2px;
+  color: #8391ab;
 }
 
 .react-flow.cf-flow .react-flow__node-move {

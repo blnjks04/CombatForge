@@ -1,8 +1,12 @@
 import { useCallback } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Vector3 } from 'three';
-import { useCombatStore } from '../../store/useCombatStore';
-import { POPUP_FRAMES, POPUP_ORIGIN } from './hits';
+import { DUMMY } from '../../lib/constants';
+import { useLabStore } from '../../store/useLabStore';
+import type { Vec3 } from '../../types/combat';
+import { useDisplayFrameInt } from './displayFeel';
+import { POPUP_FRAMES } from './hits';
+import { dummyPositionFromLab } from './studioEnv';
 import { useHitEvents } from './useViewportData';
 import { useViewportUi } from './viewStore';
 
@@ -19,12 +23,18 @@ import { useViewportUi } from './viewStore';
 const overlay: { el: HTMLDivElement | null } = { el: null };
 const tmp = new Vector3();
 
+/** Popup anchor above the head of the dummy at its Lab placement (= POPUP_ORIGIN by default). */
+export function getPopupOrigin(): Vec3 {
+  const p = dummyPositionFromLab(useLabStore.getState().dummy);
+  return [p[0], p[1] + DUMMY.height + 0.15, p[2]];
+}
+
 /** Lives inside <Canvas>. Projects the popup origin plus 1 m up / 1 m along +X into CSS pixels. */
 export function PopupProjector() {
   useFrame(({ camera, size }) => {
     const el = overlay.el;
     if (!el) return;
-    const [ox, oy, oz] = POPUP_ORIGIN;
+    const [ox, oy, oz] = getPopupOrigin();
     const project = (x: number, y: number, z: number): [number, number, number] => {
       tmp.set(x, y, z).project(camera);
       return [((tmp.x + 1) / 2) * size.width, ((1 - tmp.y) / 2) * size.height, tmp.z];
@@ -47,7 +57,7 @@ export function PopupProjector() {
 export function HitPopupsOverlay() {
   const showDummy = useViewportUi((s) => s.showDummy);
   const events = useHitEvents();
-  const frame = useCombatStore((s) => s.currentFrame);
+  const frame = useDisplayFrameInt();
   const register = useCallback((el: HTMLDivElement | null) => {
     overlay.el = el;
   }, []);
@@ -82,8 +92,22 @@ export function HitPopupsOverlay() {
               data-testid="hit-popup"
             >
               {e.poiseBreak && <span className="mb-0.5 text-[11px] font-black tracking-widest text-fuchsia-300">POISE BREAK</span>}
-              <span className="num text-[17px] font-extrabold text-orange-300">{Math.round(e.damage)}</span>
-              <span className="num mt-0.5 text-[10px] font-semibold text-sky-300">+{Math.round(e.poise)} poise</span>
+              {e.blocked && (
+                <span className="mb-0.5 text-[11px] font-black tracking-widest text-sky-300" data-testid="hit-popup-guard">
+                  GUARD
+                </span>
+              )}
+              <span className={`num text-[17px] font-extrabold ${e.blocked ? 'text-slate-300' : 'text-orange-300'}`}>{Math.round(e.damage)}</span>
+              {e.hurtbox && e.hurtbox.damageMultiplier !== 1 && (
+                <span
+                  className={`num mt-0.5 text-[11px] font-bold ${e.hurtbox.damageMultiplier > 1 ? 'text-pink-300' : 'text-slate-400'}`}
+                  data-testid="hit-popup-multiplier"
+                  data-multiplier={e.hurtbox.damageMultiplier}
+                >
+                  ×{Number(e.hurtbox.damageMultiplier.toFixed(2))} {e.hurtbox.damageMultiplier > 1 ? 'WEAK' : 'ARMOR'} · {e.hurtbox.name}
+                </span>
+              )}
+              <span className="num mt-0.5 text-[11px] font-semibold text-sky-300">+{Math.round(e.poise)} poise</span>
             </div>
           </div>
         );

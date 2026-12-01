@@ -14,7 +14,8 @@ import {
 import type { MoveData, WeaponArchetype } from '../../../types/combat';
 import { hasWindowAtFrame } from '../../../lib/combatMath';
 import { WINDOW_TYPE_META } from '../../../lib/constants';
-import { selectActiveMove, useCombatStore } from '../../../store/useCombatStore';
+import { poseFrameAt } from '../animTime';
+import { getDisplayFeel } from '../displayFeel';
 import { IDLE_POSE, JOINT_NAMES, type JointName, computePose } from '../pose';
 import { BONES, GRIP_OFFSET, ROLL_PIVOT_HEIGHT } from '../skeleton';
 import { useMoveWeapon } from '../useViewportData';
@@ -108,6 +109,11 @@ function Leg({ side, refs, material }: { side: 'R' | 'L'; refs: JointRefs; mater
 export interface MannequinSource {
   move: MoveData | null | undefined;
   frame: number;
+  /**
+   * Phase 4 (optional): frame of the procedural motion to pose (anim-speed warp, see animTime.ts).
+   * Undefined = `frame`. Windows (i-frame / hyper armor tint) always use `frame`.
+   */
+  poseFrame?: number;
 }
 
 export interface MannequinProps {
@@ -124,11 +130,48 @@ export interface MannequinProps {
   visorColor?: string;
   /** Object3D name of the root group (default "mannequin"). */
   name?: string;
+  /**
+   * Phase 4-2 (optional): hit-flash override read every animation frame, e.g. the victim flash of a
+   * feel tick (`tick.victim.flash` / `flashColor`). amount 0..1 tints the body emissive with
+   * `color` on top of the i-frame tint; null / 0 = no override. Undefined keeps the exact pre-4-2
+   * behaviour (the Studio attacker passes nothing).
+   */
+  flash?: () => MannequinFlash | null;
 }
 
+export interface MannequinFlash {
+  amount: number;
+  color: string;
+}
+
+/** Peak emissive intensity of a full (amount 1) flash override. */
+export const MANNEQUIN_FLASH_INTENSITY = 1.6;
+
+/**
+ * Body material for one frame: base / i-frame tint, then the flash override (pure, testable).
+ * Returns whether a flash was applied.
+ */
+export function applyMannequinBodyTint(body: MeshStandardMaterial, baseColor: Color, iframe: boolean, flash: MannequinFlash | null | undefined): boolean {
+  if (iframe) {
+    body.color.copy(baseColor).lerp(IFRAME_COLOR, 0.45);
+    body.emissive.set('#9bd7ff');
+    body.emissiveIntensity = 0.28;
+  } else {
+    body.color.copy(baseColor);
+    body.emissive.set('#000000');
+    body.emissiveIntensity = 0;
+  }
+  const a = flash && Number.isFinite(flash.amount) ? Math.min(1, Math.max(0, flash.amount)) : 0;
+  if (a <= 0 || !flash) return false;
+  body.emissive.set(flash.color);
+  body.emissiveIntensity = Math.max(body.emissiveIntensity, a * MANNEQUIN_FLASH_INTENSITY);
+  return true;
+}
+
+/** Studio default: the displayed frame (published float frame while playing, else currentFrame). */
 const storeSource = (): MannequinSource => {
-  const s = useCombatStore.getState();
-  return { move: selectActiveMove(s), frame: s.currentFrame };
+  const d = getDisplayFeel();
+  return { move: d.move, frame: d.frame, poseFrame: poseFrameAt(d.move, d.frame) };
 };
 
 /**
@@ -136,12 +179,13 @@ const storeSource = (): MannequinSource => {
  * transiently inside useFrame so playback does not re-render React. Reusable (props) since
  * Phase 3-0; the default props reproduce the Studio viewport behaviour exactly.
  */
-export function Mannequin({ source = storeSource, weapon: weaponProp, color, visorColor, name = 'mannequin' }: MannequinProps = {}) {
+export function Mannequin({ source = storeSource, weapon: weaponProp, color, visorColor, name = 'mannequin', flash }: MannequinProps = {}) {
   const storeWeapon = useMoveWeapon();
   const weapon = weaponProp === undefined ? storeWeapon : weaponProp;
   const refs = useRef<JointRefs>({}).current;
   const auraRef = useRef<Group>(null);
-  const last = useRef<{ move: MoveData | undefined | null; frame: number }>({ move: null, frame: -1 });
+  const last = useRef<{ move: MoveData | undefined | null; frame: number; poseFrame: number }>({ move: null, frame: -1, poseFrame: -1 });
+  const flashing = useRef(false);
   const baseColor = useMemo(() => (color ? new Color(color) : BASE_COLOR.clone()), [color]);
 
   const body = useMemo(() => new MeshStandardMaterial({ color: BASE_COLOR.clone(), roughness: 0.62, metalness: 0.06 }), []);
@@ -167,16 +211,24 @@ export function Mannequin({ source = storeSource, weapon: weaponProp, color, vis
   );
 
   useFrame((state) => {
-    const { move, frame } = source();
-    const hyper = !!move && hasWindowAtFrame(move, 'hyper_armor', frame);
+    const { move, frame, poseFrame = frame } = source();
+    // Windows are integer ranges; the Studio may display fractional frames (hitstop slow / slow-mo).
+    const wf = Number.isInteger(frame) ? frame : Math.floor(frame + 1e-6);
+    const hyper = !!move && hasWindowAtFrame(move, 'hyper_armor', wf);
     if (auraRef.current) {
       auraRef.current.visible = hyper;
       if (hyper) aura.uniforms.uOpacity.value = 0.45 + 0.2 * Math.sin(state.clock.elapsedTime * 7);
     }
-    if (move === last.current.move && frame === last.current.frame) return;
-    last.current = { move, frame };
+    const fl = flash?.() ?? null;
+    const wantsFlash = !!fl && fl.amount > 0;
+    if (move === last.current.move && frame === last.current.frame && poseFrame === last.current.poseFrame) {
+      // pose unchanged: only the flash override can still change the body tint
+      if (wantsFlash || flashing.current) flashing.current = applyMannequinBodyTint(body, baseColor, !!move && hasWindowAtFrame(move, 'iframe', wf), fl);
+      return;
+    }
+    last.current = { move, frame, poseFrame };
 
-    const pose = move ? computePose(move, frame) : IDLE_POSE;
+    const pose = move ? computePose(move, poseFrame) : IDLE_POSE;
     const root = refs.root;
     if (root) {
       root.position.set(pose.rootOffset[0], pose.rootOffset[1], pose.rootOffset[2]);
@@ -189,16 +241,8 @@ export function Mannequin({ source = storeSource, weapon: weaponProp, color, vis
       if (g) g.rotation.set(r[0], r[1], r[2]);
     }
 
-    const iframe = !!move && hasWindowAtFrame(move, 'iframe', frame);
-    if (iframe) {
-      body.color.copy(baseColor).lerp(IFRAME_COLOR, 0.45);
-      body.emissive.set('#9bd7ff');
-      body.emissiveIntensity = 0.28;
-    } else {
-      body.color.copy(baseColor);
-      body.emissive.set('#000000');
-      body.emissiveIntensity = 0;
-    }
+    const iframe = !!move && hasWindowAtFrame(move, 'iframe', wf);
+    flashing.current = applyMannequinBodyTint(body, baseColor, iframe, fl);
   });
 
   return (

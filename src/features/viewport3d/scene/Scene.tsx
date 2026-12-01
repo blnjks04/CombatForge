@@ -15,6 +15,7 @@ import { PopupProjector } from '../HitPopupsOverlay';
 import { RootMotionGuides } from './RootMotionGuides';
 import { CueSparks } from './CueSparks';
 import { SceneErrorBoundary } from './SceneErrorBoundary';
+import { DummyHurtboxes, PlayerHurtboxes } from './Hurtboxes';
 
 const BG = '#0a0e15';
 
@@ -92,6 +93,9 @@ export function Scene() {
           </>
         )}
         <Hitboxes />
+        <SceneErrorBoundary name="Player hurtboxes">
+          <PlayerHurtboxes />
+        </SceneErrorBoundary>
         <SceneErrorBoundary name="Hitbox gizmo">
           <HitboxGizmo />
         </SceneErrorBoundary>
@@ -106,6 +110,9 @@ export function Scene() {
       {showDummy && (
         <>
           <TrainingDummy />
+          <SceneErrorBoundary name="Dummy hurtboxes">
+            <DummyHurtboxes />
+          </SceneErrorBoundary>
           <PopupProjector />
         </>
       )}

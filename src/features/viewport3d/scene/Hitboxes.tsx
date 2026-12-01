@@ -5,6 +5,7 @@ import type { HitboxVolume } from '../../../types/combat';
 import { getAttachBone, isFrameInRange } from '../../../lib/combatMath';
 import { ROOT_BONE } from '../../../lib/constants';
 import { useActiveMove, useCombatStore } from '../../../store/useCombatStore';
+import { useDisplayFrameInt } from '../displayFeel';
 import { isGizmoClickGuarded, useViewportUi } from '../viewStore';
 import { AttachFrame } from './AttachFrame';
 
@@ -68,7 +69,10 @@ const HitboxMesh = memo(function HitboxMesh({ hb, active, selected }: HitboxMesh
     e.stopPropagation();
     // The click that ends a gizmo drag must not select another hitbox behind the handle.
     if (isGizmoClickGuarded()) return;
-    useCombatStore.getState().selectHitbox(hb.id);
+    const st = useCombatStore.getState();
+    st.selectHitbox(hb.id);
+    // One gizmo at a time: picking a hitbox releases a hurtbox selection.
+    if (st.selectedHurtboxId) st.selectHurtbox(null);
   };
 
   return (
@@ -108,7 +112,7 @@ const HitboxMesh = memo(function HitboxMesh({ hb, active, selected }: HitboxMesh
  */
 export function Hitboxes() {
   const move = useActiveMove();
-  const frame = useCombatStore((s) => s.currentFrame);
+  const frame = useDisplayFrameInt();
   const selectedId = useCombatStore((s) => s.selectedHitboxId);
   const showHitboxes = useViewportUi((s) => s.showHitboxes);
   const showGhosts = useViewportUi((s) => s.showGhosts);

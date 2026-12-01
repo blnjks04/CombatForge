@@ -2,6 +2,8 @@ import { memo } from 'react';
 import { BaseEdge, EdgeLabelRenderer, type Edge, type EdgeProps } from '@xyflow/react';
 import { COMBO_INPUT_META } from '../../lib/constants';
 import type { ComboLink } from '../../types/combat';
+import type { LinkBadge } from './graphLogic';
+import { useEdgeLabelOffset } from './edgeLabelLayout';
 
 export type ComboEdgeData = {
   link: ComboLink;
@@ -14,6 +16,10 @@ export type ComboEdgeData = {
   parallelIndex: number;
   parallelCount: number;
   onSelect: (linkId: string) => void;
+  /** Compact condition / direction tag ("HIT ↑"), empty for legacy links. */
+  tags?: string;
+  /** True-combo classification of the link (frameAdvantage.classifyLink). */
+  badge?: LinkBadge;
 };
 
 export type ComboFlowEdge = Edge<ComboEdgeData, 'combo'>;
@@ -79,6 +85,36 @@ function ComboEdgeImpl({
   markerEnd,
 }: EdgeProps<ComboFlowEdge>) {
   if (!data) return null;
+  return (
+    <ComboEdgeView
+      id={id}
+      source={source}
+      target={target}
+      sourceX={sourceX}
+      sourceY={sourceY}
+      targetX={targetX}
+      targetY={targetY}
+      data={data}
+      selected={selected}
+      markerEnd={markerEnd}
+    />
+  );
+}
+
+function ComboEdgeView({
+  id,
+  source,
+  target,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  data,
+  selected,
+  markerEnd,
+}: Pick<EdgeProps<ComboFlowEdge>, 'id' | 'source' | 'target' | 'sourceX' | 'sourceY' | 'targetX' | 'targetY' | 'selected' | 'markerEnd'> & {
+  data: ComboEdgeData;
+}) {
   const { link, startFrame, inRoute, dimmed, hasOverride } = data;
   const meta = COMBO_INPUT_META[link.input];
   const { path, labelX, labelY } = comboEdgePath(sourceX, sourceY, targetX, targetY, {
@@ -87,6 +123,12 @@ function ComboEdgeImpl({
     parallelCount: data.parallelCount,
   });
   const width = selected ? 3.5 : inRoute ? 3 : 2;
+  // Label box estimate (11px tabular text, 15px line + border) so crossing / parallel labels can be nudged apart.
+  const text = `${meta.label}${data.tags ?? ''}@f${startFrame}${hasOverride ? '*' : ''}`;
+  const labelW = Math.ceil(text.length * 6.6 + 14 + (data.tags ? 4 : 0) + (data.badge ? 10 : 0));
+  const dy = useEdgeLabelOffset(id, { x: labelX, y: labelY, w: labelW, h: 17 });
+  // Dimmed (not in the selected route) labels stay readable: muted text + faint border instead of opacity.
+  const textColor = selected ? '#0b0f16' : dimmed ? '#8391ab' : meta.color;
   return (
     <>
       <BaseEdge
@@ -105,32 +147,45 @@ function ComboEdgeImpl({
         <div
           className="nodrag nopan absolute cursor-pointer"
           style={{
-            transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+            transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY + dy}px)`,
             pointerEvents: 'all',
-            opacity: dimmed ? 0.5 : 1,
             zIndex: selected ? 10 : inRoute ? 5 : 1,
           }}
           data-testid={`combo-edge-${id}`}
           data-input={link.input}
           data-in-route={inRoute}
           data-selected={!!selected}
-          title={`${meta.label} → 소스 f${startFrame}에서 전환${hasOverride ? ' (오버라이드)' : ''} · 클릭해서 편집`}
+          data-condition={link.condition ?? 'always'}
+          data-direction={link.direction ?? 'any'}
+          data-link-kind={data.badge?.kind}
+          data-label-offset={dy || undefined}
+          title={`${meta.label} → 소스 f${startFrame}에서 전환${hasOverride ? ' (오버라이드)' : ''}${
+            data.badge ? ` · ${data.badge.label}: ${data.badge.reason}` : ''
+          } · 클릭해서 편집`}
           onClick={(e) => {
             e.stopPropagation();
             data.onSelect(id);
           }}
         >
           <span
-            className="num inline-flex items-center gap-1 rounded-full border px-1.5 text-[9.5px] leading-[15px] font-semibold whitespace-nowrap"
+            className="num inline-flex items-center gap-1 rounded-full border px-1.5 text-[11px] leading-[15px] font-semibold whitespace-nowrap"
             style={{
-              borderColor: meta.color,
-              color: selected ? '#0b0f16' : meta.color,
+              borderColor: dimmed && !selected ? `${meta.color}66` : meta.color,
+              color: textColor,
               background: selected ? meta.color : 'rgba(11,15,22,0.92)',
               boxShadow: inRoute ? `0 0 0 2px rgba(249,115,22,0.45)` : undefined,
             }}
           >
+            {data.badge && (
+              <span
+                className="inline-block h-1.5 w-1.5 rounded-full"
+                style={{ background: data.badge.color, opacity: dimmed && !selected ? 0.6 : 1 }}
+                data-testid={`edge-kind-${id}`}
+              />
+            )}
             {meta.label}
-            <span style={{ opacity: 0.8 }}>
+            {data.tags && <span data-testid={`edge-tags-${id}`}>{data.tags}</span>}
+            <span>
               @f{startFrame}
               {hasOverride ? '*' : ''}
             </span>

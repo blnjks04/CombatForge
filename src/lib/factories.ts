@@ -1,20 +1,41 @@
 import type {
+  AnimSpeedSegment,
+  ChargeSettings,
   ComboLink,
   ComboRoute,
   CombatProject,
   EnemyAttackPattern,
   EnemyProfile,
   FeedbackCue,
+  FeelOptions,
   FrameWindow,
   FrameWindowType,
+  GuardSettings,
   HitboxVolume,
+  HitReaction,
+  HitstopSettings,
+  HurtboxVolume,
+  HurtboxWindow,
   MoveData,
   PlayerStats,
   RootMotionSegment,
+  TargetingSettings,
   WeaponArchetype,
 } from '../types/combat';
 import { PROJECT_SCHEMA_VERSION } from '../types/combat';
 import { DEFAULT_FPS } from './constants';
+import {
+  DEFAULT_FEEL_OPTIONS,
+  DEFAULT_HURTBOX_HEIGHT,
+  DEFAULT_HURTBOX_RADIUS,
+  FEEL_LIMITS,
+  NEW_CHARGE,
+  NEW_GUARD,
+  NEW_HIT_REACTION,
+  NEW_HITSTOP,
+  NEW_TARGETING,
+  NEW_WARP,
+} from './feelDefaults';
 import { createId } from './id';
 
 /** Factory helpers that produce valid, fully-populated combat data objects. */
@@ -134,23 +155,46 @@ export function createEmptyProject(name = 'Untitled Project'): CombatProject {
   };
 }
 
-/** Deep-clones a move, giving the move, its windows, hitboxes and links fresh ids. Link targets are kept. */
+/**
+ * Deep-clones a move, giving the move and every id-bearing child (windows, hitboxes, links, root
+ * motion, cues, anim speed segments, hurtbox windows) fresh ids. Link targets are kept; cue
+ * `hitboxId` filters are remapped to the cloned hitboxes.
+ */
 export function cloneMoveWithNewIds(move: MoveData, nameSuffix = ' (Copy)'): MoveData {
+  const hitboxIds = new Map<string, string>();
+  const hitboxes = move.hitboxes.map((h) => {
+    const id = createId('hb');
+    hitboxIds.set(h.id, id);
+    return {
+      ...h,
+      id,
+      position: [...h.position] as HitboxVolume['position'],
+      rotation: [...h.rotation] as HitboxVolume['rotation'],
+      scale: [...h.scale] as HitboxVolume['scale'],
+    };
+  });
   return {
     ...structuredClone(move),
     id: createId('mv'),
     name: `${move.name}${nameSuffix}`,
     windows: move.windows.map((w) => ({ ...w, id: createId('win') })),
-    hitboxes: move.hitboxes.map((h) => ({
-      ...h,
-      id: createId('hb'),
-      position: [...h.position] as HitboxVolume['position'],
-      rotation: [...h.rotation] as HitboxVolume['rotation'],
-      scale: [...h.scale] as HitboxVolume['scale'],
-    })),
+    hitboxes,
     nextCombos: move.nextCombos.map((l) => ({ ...l, id: createId('lnk') })),
     ...(move.rootMotion ? { rootMotion: move.rootMotion.map((r) => ({ ...r, id: createId('rm') })) } : {}),
-    ...(move.feedbackCues ? { feedbackCues: move.feedbackCues.map((c) => ({ ...c, id: createId('cue') })) } : {}),
+    ...(move.feedbackCues
+      ? {
+          feedbackCues: move.feedbackCues.map((c) => {
+            // Recipe-made cues (`cue_rcp_<recipeId>_…`, features/inspector/feelRecipes) keep their tag so
+            // a later recipe on the copy still replaces them instead of treating them as user cues.
+            const tag = /^cue_rcp_[a-z]+(?=_)/.exec(c.id)?.[0];
+            const cue: FeedbackCue = { ...c, id: createId(tag ?? 'cue') };
+            if (c.hitboxId !== undefined) cue.hitboxId = hitboxIds.get(c.hitboxId) ?? c.hitboxId;
+            return cue;
+          }),
+        }
+      : {}),
+    ...(move.animSpeed ? { animSpeed: move.animSpeed.map((a) => ({ ...a, id: createId('as') })) } : {}),
+    ...(move.hurtboxWindows ? { hurtboxWindows: move.hurtboxWindows.map((h) => ({ ...h, id: createId('hbw') })) } : {}),
     graphPosition: move.graphPosition ? { x: move.graphPosition.x + 40, y: move.graphPosition.y + 40 } : undefined,
   };
 }
@@ -248,4 +292,73 @@ export function deriveFallbackPattern(enemy: Pick<EnemyProfile, 'id' | 'attackCa
     poiseDamage: Math.round(enemy.attackDamage * 0.4),
     motionType: 'horizontal_slash',
   };
+}
+
+// ----------------------------------------------------------------------------- v3 (Phase 4)
+// Factories write the NEW_* defaults (lib/feelDefaults): what the editor stores when the designer
+// switches a feature ON. An absent field keeps the legacy behaviour (see LEGACY_* / lib/hitFeel).
+
+/**
+ * Authored hitstop for `move`, seeded from its legacy `hitstopFrames` so enabling the feature
+ * starts from what the move already feels like (attacker = victim = hitstopFrames, freeze).
+ */
+export function createHitstopSettings(move: Pick<MoveData, 'hitstopFrames'>, partial: Partial<HitstopSettings> = {}): HitstopSettings {
+  const lim = FEEL_LIMITS.hitstopFrames;
+  const legacy = Number.isFinite(move.hitstopFrames) ? Math.round(Math.min(lim.max, Math.max(lim.min, move.hitstopFrames))) : 0;
+  return { attackerFrames: legacy, victimFrames: legacy, ...NEW_HITSTOP, ...partial };
+}
+
+export function createHitReaction(partial: Partial<HitReaction> = {}): HitReaction {
+  return { ...NEW_HIT_REACTION, ...partial };
+}
+
+/** Default: frames 0-7 at half speed (a stretched wind-up). */
+export function createAnimSpeedSegment(partial: Partial<AnimSpeedSegment> = {}): AnimSpeedSegment {
+  return { id: createId('as'), startFrame: 0, endFrame: 7, rate: 0.5, ...partial };
+}
+
+export function createChargeSettings(partial: Partial<ChargeSettings> = {}): ChargeSettings {
+  return { ...NEW_CHARGE, ...partial };
+}
+
+/** Turn-toward-target without motion warping (add one with `createWarpSettings`). */
+export function createTargetingSettings(partial: Partial<TargetingSettings> = {}): TargetingSettings {
+  return { ...NEW_TARGETING, ...partial };
+}
+
+export function createWarpSettings(partial: Partial<NonNullable<TargetingSettings['warp']>> = {}): NonNullable<TargetingSettings['warp']> {
+  return { ...NEW_WARP, ...partial };
+}
+
+/**
+ * Default body capsule: radius 0.35 m, total height 1.8 m standing on the ground (matches
+ * lib/constants DUMMY). Capsule segment = height - 2 * radius along local +Y, centred at y = 0.9.
+ */
+export function createHurtbox(partial: Partial<HurtboxVolume> = {}): HurtboxVolume {
+  const r = DEFAULT_HURTBOX_RADIUS;
+  const h = DEFAULT_HURTBOX_HEIGHT;
+  return {
+    id: createId('hurt'),
+    name: 'Body',
+    shape: 'capsule',
+    position: [0, h / 2, 0],
+    rotation: [0, 0, 0],
+    scale: [r, Math.max(0, h - 2 * r), r],
+    damageMultiplier: 1,
+    ...partial,
+  };
+}
+
+/** Default: frames 0-11 ducking to half height (low profile). */
+export function createHurtboxWindow(partial: Partial<HurtboxWindow> = {}): HurtboxWindow {
+  return { id: createId('hbw'), startFrame: 0, endFrame: 11, heightScale: 0.5, radiusScale: 1, ...partial };
+}
+
+export function createGuardSettings(partial: Partial<GuardSettings> = {}): GuardSettings {
+  return { ...NEW_GUARD, ...partial };
+}
+
+/** All multipliers 1 (= as authored). */
+export function createFeelOptions(partial: Partial<FeelOptions> = {}): FeelOptions {
+  return { ...DEFAULT_FEEL_OPTIONS, ...partial };
 }

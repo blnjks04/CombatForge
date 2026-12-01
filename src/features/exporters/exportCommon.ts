@@ -124,8 +124,11 @@ export const WINDOW_ENUM: Record<FrameWindowType, string> = {
   attack_cancel: 'AttackCancel',
   hyper_armor: 'HyperArmor',
   iframe: 'IFrame',
+  move_cancel: 'MoveCancel',
+  jump_cancel: 'JumpCancel',
 };
-export const WINDOW_ENUM_ORDER: FrameWindowType[] = ['startup', 'active', 'recovery', 'dodge_cancel', 'attack_cancel', 'hyper_armor', 'iframe'];
+/** Engine enum order. v3 types are appended so existing enum values / Godot indices keep their numbers. */
+export const WINDOW_ENUM_ORDER: FrameWindowType[] = ['startup', 'active', 'recovery', 'dodge_cancel', 'attack_cancel', 'hyper_armor', 'iframe', 'move_cancel', 'jump_cancel'];
 
 export const SHAPE_ENUM: Record<HitboxShape, string> = { sphere: 'Sphere', capsule: 'Capsule', box: 'Box' };
 export const SHAPE_ENUM_ORDER: HitboxShape[] = ['sphere', 'capsule', 'box'];

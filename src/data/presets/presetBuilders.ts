@@ -24,6 +24,8 @@ const WINDOW_ID_SHORT: Record<FrameWindowType, string> = {
   attack_cancel: 'at',
   hyper_armor: 'ha',
   iframe: 'if',
+  move_cancel: 'mc',
+  jump_cancel: 'jc',
 };
 
 /** `[type, startFrame, endFrame]` (inclusive). */

@@ -3,8 +3,18 @@ import { MOTION_TYPE_LABELS } from '../../lib/constants';
 import { useActiveEnemy, useActiveMove, useActiveWeapon, useCombatStore } from '../../store/useCombatStore';
 import { ComboLinksSection } from './ComboLinksSection';
 import { HitboxSection } from './HitboxSection';
+import { HurtboxSection } from './HurtboxSection';
+import {
+  AnimSpeedSection,
+  HitReactionSection,
+  HitstopSection,
+  HurtboxWindowsSection,
+  InputChargeSection,
+  TargetingSection,
+} from './MoveFeelSections';
 import { FeedbackCueSection, RootMotionSection } from './FeelSections';
 import { CoreStatsSection, MoveInfoSection } from './MoveSections';
+import { RecipeSection } from './RecipeSection';
 import { SummaryBadges } from './SummaryBadges';
 import { WindowsSection } from './WindowsSection';
 
@@ -18,9 +28,10 @@ export function InspectorPanel() {
 
   if (!move) {
     return (
-      <aside className="panel h-full" data-testid="inspector-panel">
+      <aside className="panel h-full" data-testid="inspector-panel" aria-labelledby="inspector-title">
         <div className="panel-header">
-          <SlidersHorizontal className="h-3.5 w-3.5" /> Inspector
+          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          <h3 id="inspector-title">Inspector</h3>
         </div>
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center" data-testid="inspector-empty">
           <div className="text-sm font-semibold text-slate-300">선택된 모션이 없습니다</div>
@@ -41,14 +52,17 @@ export function InspectorPanel() {
   }
 
   return (
-    <aside className="panel h-full" data-testid="inspector-panel">
-      <div className="panel-header">
-        <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-        <span className="shrink-0">Inspector</span>
-        <span className="min-w-0 flex-1 truncate text-right font-medium tracking-normal text-slate-200 normal-case">
+    <aside className="panel h-full" data-testid="inspector-panel" aria-labelledby="inspector-title">
+      {/* Wraps onto a second row in a narrow panel instead of cutting the move name to "Li…". */}
+      <div className="panel-header h-auto min-h-9 flex-wrap gap-y-1 py-1.5">
+        <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <h3 id="inspector-title" className="shrink-0">
+          Inspector
+        </h3>
+        <span className="min-w-0 flex-auto truncate text-right font-medium tracking-normal text-slate-200 normal-case" title={move.name}>
           {move.name}
         </span>
-        <span className="badge shrink-0">{MOTION_TYPE_LABELS[move.motionType]}</span>
+        <span className="badge ml-auto shrink-0">{MOTION_TYPE_LABELS[move.motionType]}</span>
       </div>
       <div className="panel-body">
         <SummaryBadges move={move} enemy={enemy} player={player} />
@@ -57,7 +71,15 @@ export function InspectorPanel() {
           <CoreStatsSection move={move} />
           <WindowsSection move={move} />
           <HitboxSection move={move} enemy={enemy} player={player} />
+          <RecipeSection move={move} />
+          <HitstopSection key={`hs-${move.id}`} move={move} />
+          <HitReactionSection move={move} />
+          <InputChargeSection move={move} />
+          <TargetingSection move={move} />
           <RootMotionSection move={move} />
+          <AnimSpeedSection move={move} />
+          <HurtboxWindowsSection move={move} />
+          <HurtboxSection />
           <FeedbackCueSection move={move} />
           <ComboLinksSection move={move} weapon={weapon} />
         </div>

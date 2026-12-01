@@ -42,6 +42,9 @@ export interface ProxyTransform {
 
 export type HitboxTransformPatch = Partial<Pick<HitboxVolume, 'position' | 'rotation' | 'scale'>>;
 
+/** Anything the gizmo can edit: hitboxes and (Phase 4) hurtboxes share shape / transform conventions. */
+export type GizmoVolume = Pick<HitboxVolume, 'shape' | 'position' | 'rotation' | 'scale'>;
+
 const roundTo = (v: number, step: number): number => {
   const r = Math.round(v / step) * step;
   // Kill float noise (0.30000000000000004) and negative zero.
@@ -121,7 +124,7 @@ export function scaleFromGizmo(shape: HitboxShape, start: Vec3, factor: Vec3): V
  * Patch for `updateHitbox` from the proxy state during a drag in `mode`. Only the property the
  * mode edits is written, so e.g. a translate drag never re-encodes the Euler angles.
  */
-export function gizmoPatch(mode: GizmoMode, start: HitboxVolume, proxy: ProxyTransform): HitboxTransformPatch {
+export function gizmoPatch(mode: GizmoMode, start: GizmoVolume, proxy: ProxyTransform): HitboxTransformPatch {
   if (mode === 'translate') {
     return { position: proxy.position.map((v) => roundTo(finite(v), POS_STEP)) as Vec3 };
   }

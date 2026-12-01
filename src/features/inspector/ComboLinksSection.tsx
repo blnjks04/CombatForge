@@ -5,7 +5,8 @@ import { getLinkStartFrame } from '../../lib/combatMath';
 import { notify } from '../../lib/notify';
 import { useCombatStore } from '../../store/useCombatStore';
 import type { ComboInput, ComboLink, MoveData, WeaponArchetype } from '../../types/combat';
-import { MiniNumberInput, Section } from './ui';
+import { LinkFeelFields } from '../combos/LinkFeelFields';
+import { MiniNumberInput, Section, legibleOnDark } from './ui';
 
 const st = () => useCombatStore.getState();
 
@@ -89,7 +90,7 @@ export function ComboLinksSection({ move, weapon }: { move: MoveData; weapon?: W
               <div className="flex items-center gap-1 pl-1">
                 <select
                   className="input h-6 w-[76px] flex-none text-[11px] font-semibold"
-                  style={{ color }}
+                  style={{ color: legibleOnDark(color) }}
                   aria-label="Link input"
                   value={link.input}
                   onChange={(e) => patch(link, { input: e.target.value as ComboInput })}
@@ -135,6 +136,19 @@ export function ComboLinksSection({ move, weapon }: { move: MoveData; weapon?: W
                   → f{effective}
                 </span>
               </div>
+              <div className="pl-1">
+                <LinkFeelFields
+                  source={move}
+                  link={link}
+                  target={moves.find((m) => m.id === link.targetMoveId)}
+                  ids={{
+                    condition: `link-condition-${link.id}`,
+                    blend: `input-link-blend-${link.id}`,
+                    direction: `link-direction-${link.id}`,
+                    kind: `link-class-${link.id}`,
+                  }}
+                />
+              </div>
             </li>
           );
         })}
@@ -159,7 +173,7 @@ export function ComboLinksSection({ move, weapon }: { move: MoveData; weapon?: W
           className="input h-6 w-[70px] flex-none text-[11px]"
           aria-label="New link input"
           value={input}
-          style={{ color: COMBO_INPUT_META[input].color }}
+          style={{ color: legibleOnDark(COMBO_INPUT_META[input].color) }}
           onChange={(e) => setInput(e.target.value as ComboInput)}
         >
           {COMBO_INPUTS.map((i) => (

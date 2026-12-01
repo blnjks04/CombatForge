@@ -1,8 +1,9 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { useCombatStore } from '../../../store/useCombatStore';
+import { clipTimeForMove, hasAnimWarp } from '../animTime';
 import { TimelineClipPlayer } from '../clipPlayer';
-import { getActiveClip, type LoadedModel, useModelStore } from '../modelStore';
+import { getDisplayFeel } from '../displayFeel';
+import { getMoveClip, type LoadedModel, useModelStore } from '../modelStore';
 
 /** Runs before the default (0) useFrame callbacks, so bone followers read the posed skeleton. */
 export const MIXER_FRAME_PRIORITY = -1;
@@ -15,9 +16,13 @@ function CustomRigModel({ model }: { model: LoadedModel }) {
     return () => player.dispose();
   }, [player]);
 
-  // Timeline-synced pose: clip time = currentFrame / 60, read transiently (no React re-render).
+  // Timeline-synced pose, read transiently (no React re-render). Clip = the move's clipBinding
+  // (fallback: toolbar clip); time = sourceTimeAtFrame (anim speed warp; frame / 60 when absent).
   useFrame(() => {
-    player.update(getActiveClip(useModelStore.getState()), useCombatStore.getState().currentFrame);
+    const d = getDisplayFeel();
+    const clip = getMoveClip(useModelStore.getState(), d.move);
+    const warped = !!d.move && (hasAnimWarp(d.move) || !!d.move.clipBinding);
+    player.update(clip, d.frame, warped && clip ? clipTimeForMove(d.move, d.frame, clip.duration) : undefined);
   }, MIXER_FRAME_PRIORITY);
 
   return <primitive object={model.scene} dispose={null} />;

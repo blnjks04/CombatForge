@@ -19,7 +19,7 @@ export const CHART = {
   accent: '#f97316',
 } as const;
 
-export const AXIS_TICK = { fill: CHART.axis, fontSize: 10 } as const;
+export const AXIS_TICK = { fill: CHART.axis, fontSize: 11 } as const;
 
 export const TOOLTIP_PROPS = {
   contentStyle: {

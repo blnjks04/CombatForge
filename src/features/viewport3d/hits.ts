@@ -18,6 +18,13 @@ export interface HitEvent {
   cumulativePoise: number;
   /** True for the hit that pushes cumulative poise to >= enemy.maxPoise. */
   poiseBreak: boolean;
+  /**
+   * Phase 4: the dummy hurtbox that was hit (best = highest damage multiplier). Absent for the
+   * legacy capsule test (`computeHitEvents`). `damage` already includes its multiplier.
+   */
+  hurtbox?: { id: string; name: string; damageMultiplier: number };
+  /** Phase 4: the Lab dummy guarded this hit. */
+  blocked?: boolean;
 }
 
 export const POPUP_FRAMES = 40;

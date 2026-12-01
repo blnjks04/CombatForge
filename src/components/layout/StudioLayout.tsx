@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { InspectorPanel } from '../../features/inspector';
 import { TimelinePanel } from '../../features/timeline';
 import { Viewport3D } from '../../features/viewport3d';
@@ -20,18 +21,24 @@ const SPLIT = 8; // splitter thickness (= old gap-2)
 interface StoredLayout {
   left?: number;
   right?: number;
-  /** null = automatic (38% of the column, ≥ 260px). */
+  /** null = automatic (38% of the column, 45% under 760px, ≥ 260px). */
   timeline?: number | null;
+  /** Side panel hidden (toggle on the splitter) to give the viewport / timeline more room. */
+  leftCollapsed?: boolean;
+  rightCollapsed?: boolean;
 }
 
-/** Defaults scale down a little on narrow (≤1440px) screens. */
+/** Defaults scale down on narrow screens (< 1440px, more under 1200px). */
 function defaultWidths(): { left: number; right: number } {
-  const narrow = typeof window !== 'undefined' && window.innerWidth < 1440;
-  return narrow ? { left: 236, right: 312 } : { left: 264, right: 344 };
+  const w = typeof window !== 'undefined' ? window.innerWidth : 1600;
+  if (w < 1200) return { left: 216, right: 296 };
+  return w < 1440 ? { left: 236, right: 312 } : { left: 264, right: 344 };
 }
 
 function defaultTimeline(columnH: number): number {
-  return Math.max(260, Math.round(columnH * 0.38));
+  // Short screens: the transport / feel bars wrap onto two rows, so the timeline gets a bit more.
+  const share = columnH > 0 && columnH < 760 ? 0.45 : 0.38;
+  return Math.max(260, Math.round(columnH * share));
 }
 
 function loadLayout(): StoredLayout {
@@ -40,7 +47,13 @@ function loadLayout(): StoredLayout {
     if (!raw) return {};
     const v = JSON.parse(raw) as StoredLayout;
     const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
-    return { left: num(v.left), right: num(v.right), timeline: num(v.timeline) ?? null };
+    return {
+      left: num(v.left),
+      right: num(v.right),
+      timeline: num(v.timeline) ?? null,
+      leftCollapsed: v.leftCollapsed === true,
+      rightCollapsed: v.rightCollapsed === true,
+    };
   } catch {
     return {};
   }
@@ -79,6 +92,8 @@ export function StudioLayout() {
   const [left, setLeft] = useState(() => initial.left ?? defaultWidths().left);
   const [right, setRight] = useState(() => initial.right ?? defaultWidths().right);
   const [timeline, setTimeline] = useState<number | null>(initial.timeline ?? null);
+  const [leftCollapsed, setLeftCollapsed] = useState(initial.leftCollapsed === true);
+  const [rightCollapsed, setRightCollapsed] = useState(initial.rightCollapsed === true);
   const [rootRef, rootSize] = useElementSize<HTMLDivElement>();
   const [colRef, colSize] = useElementSize<HTMLDivElement>();
 
@@ -87,7 +102,7 @@ export function StudioLayout() {
   const sideBudget = innerW > 0 ? Math.max(LEFT.min + RIGHT.min, innerW - MIN_CENTER_W) : Infinity;
   let effLeft = Math.min(Math.max(left, LEFT.min), LEFT.max);
   let effRight = Math.min(Math.max(right, RIGHT.min), RIGHT.max);
-  if (effLeft + effRight > sideBudget) {
+  if (!leftCollapsed && !rightCollapsed && effLeft + effRight > sideBudget) {
     const over = effLeft + effRight - sideBudget;
     const leftShare = (effLeft - LEFT.min) / Math.max(1, effLeft - LEFT.min + effRight - RIGHT.min);
     effLeft = Math.max(LEFT.min, Math.round(effLeft - over * leftShare));
@@ -115,30 +130,53 @@ export function StudioLayout() {
     setTimeline(null);
     saveLayout({ timeline: null });
   }, []);
+  const toggleLeft = useCallback(() => {
+    setLeftCollapsed((c) => {
+      saveLayout({ leftCollapsed: !c });
+      return !c;
+    });
+  }, []);
+  const toggleRight = useCallback(() => {
+    setRightCollapsed((c) => {
+      saveLayout({ rightCollapsed: !c });
+      return !c;
+    });
+  }, []);
+  const leftCol = leftCollapsed ? 0 : effLeft;
+  const rightCol = rightCollapsed ? 0 : effRight;
 
+  const RAIL = 24; // gutter width while a side panel is hidden (holds the "show" toggle)
   return (
     <div
       ref={rootRef}
       className="grid h-full min-h-0"
-      style={{ gridTemplateColumns: `${effLeft}px ${SPLIT}px minmax(0,1fr) ${SPLIT}px ${effRight}px`, padding: PAD }}
+      style={{
+        gridTemplateColumns: `${leftCol}px ${leftCollapsed ? RAIL : SPLIT}px minmax(0,1fr) ${rightCollapsed ? RAIL : SPLIT}px ${rightCol}px`,
+        padding: PAD,
+      }}
       data-testid="studio-layout"
     >
-      <div className="min-h-0 min-w-0">
+      <div className="min-h-0 min-w-0" hidden={leftCollapsed} id="studio-left-panel">
         <ErrorBoundary name="Weapons & Moves" id="weapon-move-list">
           <WeaponMoveList />
         </ErrorBoundary>
       </div>
-      <Splitter
-        orientation="vertical"
-        label="왼쪽 패널 너비"
-        testId="splitter-left"
-        value={effLeft}
-        min={LEFT.min}
-        max={leftMax}
-        onChange={setLeft}
-        onCommit={(v) => saveLayout({ left: v })}
-        onReset={resetLeft}
-      />
+      <div className="relative min-h-0">
+        {!leftCollapsed && (
+          <Splitter
+            orientation="vertical"
+            label="왼쪽 패널 너비"
+            testId="splitter-left"
+            value={effLeft}
+            min={LEFT.min}
+            max={leftMax}
+            onChange={setLeft}
+            onCommit={(v) => saveLayout({ left: v })}
+            onReset={resetLeft}
+          />
+        )}
+        <PanelToggle side="left" collapsed={leftCollapsed} onToggle={toggleLeft} label="Weapons & Moves" controls="studio-left-panel" />
+      </div>
       <div
         ref={colRef}
         className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)]"
@@ -167,23 +205,64 @@ export function StudioLayout() {
           </ErrorBoundary>
         </div>
       </div>
-      <Splitter
-        orientation="vertical"
-        label="인스펙터 너비"
-        testId="splitter-right"
-        invert
-        value={effRight}
-        min={RIGHT.min}
-        max={rightMax}
-        onChange={setRight}
-        onCommit={(v) => saveLayout({ right: v })}
-        onReset={resetRight}
-      />
-      <div className="min-h-0 min-w-0">
+      <div className="relative min-h-0">
+        {!rightCollapsed && (
+          <Splitter
+            orientation="vertical"
+            label="인스펙터 너비"
+            testId="splitter-right"
+            invert
+            value={effRight}
+            min={RIGHT.min}
+            max={rightMax}
+            onChange={setRight}
+            onCommit={(v) => saveLayout({ right: v })}
+            onReset={resetRight}
+          />
+        )}
+        <PanelToggle side="right" collapsed={rightCollapsed} onToggle={toggleRight} label="Inspector" controls="studio-right-panel" />
+      </div>
+      <div className="relative min-h-0 min-w-0" hidden={rightCollapsed} id="studio-right-panel">
         <ErrorBoundary name="Inspector" id="inspector">
           <InspectorPanel />
         </ErrorBoundary>
       </div>
     </div>
+  );
+}
+
+/**
+ * Small round button pinned to the top of a side splitter: hides / shows that side panel
+ * (more room for the viewport and timeline on narrow screens). Remembered with the layout.
+ */
+function PanelToggle({
+  side,
+  collapsed,
+  onToggle,
+  label,
+  controls,
+}: {
+  side: 'left' | 'right';
+  collapsed: boolean;
+  onToggle: () => void;
+  label: string;
+  controls: string;
+}) {
+  // Points toward where the panel goes (hide) or comes from (show).
+  const pointsLeft = side === 'left' ? !collapsed : collapsed;
+  const Icon = pointsLeft ? ChevronLeft : ChevronRight;
+  return (
+    <button
+      type="button"
+      className="btn btn-icon absolute top-1.5 left-1/2 z-30 h-6 w-6 -translate-x-1/2 rounded-full border-forge-600 bg-forge-850 px-0 text-slate-300 shadow"
+      onClick={onToggle}
+      aria-expanded={!collapsed}
+      aria-controls={controls}
+      aria-label={collapsed ? `Show ${label}` : `Hide ${label}`}
+      title={collapsed ? `${label} 패널 보이기` : `${label} 패널 숨기기 (뷰포트·타임라인을 넓게)`}
+      data-testid={`btn-toggle-${side}-panel`}
+    >
+      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+    </button>
   );
 }

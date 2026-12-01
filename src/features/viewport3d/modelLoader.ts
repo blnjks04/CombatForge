@@ -28,7 +28,8 @@ import {
   scanRig,
   uniqueClipNames,
 } from './gltfImport';
-import { getActiveClip, type LoadedModel, useModelStore } from './modelStore';
+import { clearCachedModel, loadCachedModel, saveCachedModel } from './modelPersistence';
+import { getMoveClip, type LoadedModel, useModelStore } from './modelStore';
 import { buildSampleGlb, SAMPLE_RIG_FILE_NAME } from './sampleRig';
 
 /** Name of the wrapper group CustomRig mounts (normalization lives on its child). */
@@ -218,7 +219,13 @@ function installModel(model: LoadedModel | null): void {
  * Imports a .glb / self-contained .gltf from memory. Resolves with the model (null on error or
  * when a newer import superseded this one). Status + toasts go through modelStore / notify.
  */
-export async function importModelBuffer(buffer: ArrayBuffer, fileName: string, opts: { quiet?: boolean } = {}): Promise<LoadedModel | null> {
+export async function importModelBuffer(
+  buffer: ArrayBuffer,
+  fileName: string,
+  opts: { quiet?: boolean; persist?: boolean } = {},
+): Promise<LoadedModel | null> {
+  // Phase 4: keep a copy of the bytes for the IndexedDB cache (the parser may detach / consume them).
+  const persistCopy = opts.persist === false ? null : buffer.slice(0);
   const token = ++loadToken;
   useModelStore.getState().setStatus('loading');
   const info = inspectGltfSource(buffer);
@@ -251,6 +258,7 @@ export async function importModelBuffer(buffer: ArrayBuffer, fileName: string, o
     return null;
   }
   installModel(model);
+  if (persistCopy) void saveCachedModel(fileName, persistCopy);
   if (!opts.quiet) {
     const boneCount = model.bones.filter((b) => b.isBone).length;
     notify('success', '모델을 불러왔습니다', `${fileName} · 본 ${boneCount}개 · 클립 ${model.clips.length}개`);
@@ -287,6 +295,24 @@ export function unloadModel(): void {
   const old = useModelStore.getState().model;
   useModelStore.getState().clear();
   if (old) disposeObject3D(old.scene);
+  void clearCachedModel();
+}
+
+let restoreStarted = false;
+
+/**
+ * Phase 4: restores the model cached in IndexedDB (last import of this browser) once per session.
+ * No-op when a model is already loaded / loading, nothing is cached, or IndexedDB is unavailable.
+ */
+export async function restoreCachedModel(opts: { force?: boolean } = {}): Promise<LoadedModel | null> {
+  if (restoreStarted && !opts.force) return null;
+  restoreStarted = true;
+  const cached = await loadCachedModel();
+  const st = useModelStore.getState();
+  if (!cached || st.model || st.status === 'loading') return null;
+  const model = await importModelBuffer(cached.buffer, cached.fileName, { quiet: true, persist: false });
+  if (model) notify('info', '이전 모델을 복원했습니다', `${cached.fileName} (브라우저 캐시)`);
+  return model;
 }
 
 /**
@@ -296,7 +322,7 @@ export function unloadModel(): void {
 export function fitActiveMoveToClip(): boolean {
   const s = useCombatStore.getState();
   const move = selectActiveMove(s);
-  const clip = getActiveClip(useModelStore.getState());
+  const clip = getMoveClip(useModelStore.getState(), move);
   if (!move || !clip) return false;
   const wanted = clipDurationToFrames(clip.duration);
   const frames = Math.min(wanted, MAX_TOTAL_FRAMES);

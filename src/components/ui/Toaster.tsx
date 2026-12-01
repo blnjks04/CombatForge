@@ -96,7 +96,7 @@ export function Toaster() {
               </div>
               <button
                 type="button"
-                className="-mt-0.5 -mr-1 rounded p-0.5 text-slate-400 transition-colors hover:bg-forge-700 hover:text-slate-100"
+                className="-mt-1 -mr-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-forge-700 hover:text-slate-100"
                 onClick={() => dismiss(t.id)}
                 aria-label="Dismiss"
                 title="닫기"

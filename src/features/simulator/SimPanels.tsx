@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode, memo } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { EnemyProfile, PlayerStats } from '../../types/combat';
 import { ENEMY_TIER_LABELS } from '../../lib/constants';
@@ -10,7 +10,8 @@ import { RATING_META, fmtNum, fmtSec } from './chartTheme';
 // ============================================================================ stat panel
 
 type EnemyNumKey = 'maxHp' | 'maxPoise' | 'poiseRegenPerSec' | 'defense' | 'attackCadenceSec' | 'attackDamage';
-type PlayerNumKey = keyof PlayerStats;
+/** Numeric player stats (v3 `guard` is an optional object, edited elsewhere). */
+type PlayerNumKey = Exclude<keyof PlayerStats, 'guard'>;
 
 interface FieldSpec<K extends string> {
   key: K;
@@ -39,7 +40,10 @@ const PLAYER_FIELDS: FieldSpec<PlayerNumKey>[] = [
   { key: 'staminaRegenDelaySec', label: 'Regen delay', min: 0, max: 3, step: 0.05, unit: 's' },
 ];
 
-export function StatPanel({ enemy, player }: { enemy: EnemyProfile | undefined; player: PlayerStats }) {
+/** React.memo: the Balance Sim re-renders it only when its own inputs change. */
+export const StatPanel = memo(StatPanelView);
+
+function StatPanelView({ enemy, player }: { enemy: EnemyProfile | undefined; player: PlayerStats }) {
   return (
     <section className="panel" data-testid="enemy-panel">
       <div className="panel-header justify-between">
@@ -98,7 +102,7 @@ export function StatPanel({ enemy, player }: { enemy: EnemyProfile | undefined; 
 
 // ============================================================================ KPI cards
 
-function Kpi({
+export function Kpi({
   testId,
   label,
   value,
@@ -131,12 +135,15 @@ function Kpi({
       <div className="num truncate text-xl leading-tight font-semibold" style={{ color: accent ?? '#f1f5f9' }} data-testid={`${testId}-value`}>
         {value}
       </div>
-      <div className="num truncate text-[11px] text-slate-400">{sub}</div>
+      <div className="num text-[11px] leading-snug break-words text-slate-400">{sub}</div>
     </div>
   );
 }
 
-export function KpiRow({ result, enemy }: { result: SimResult; enemy: EnemyProfile | undefined }) {
+/** React.memo: the Balance Sim re-renders it only when its own inputs change. */
+export const KpiRow = memo(KpiRowView);
+
+function KpiRowView({ result, enemy }: { result: SimResult; enemy: EnemyProfile | undefined }) {
   const ds = result.dodgeSafety;
   const rating = RATING_META[ds.rating];
   const empty = result.empty;
@@ -193,7 +200,7 @@ export function KpiRow({ result, enemy }: { result: SimResult; enemy: EnemyProfi
       >
         {!empty && (
           <span
-            className="rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase"
+            className="rounded px-1.5 py-0.5 text-[11px] font-semibold tracking-wide uppercase"
             style={{ color: rating.color, background: rating.bg }}
             data-testid="sim-dodge-rating"
             data-rating={ds.rating}
@@ -208,9 +215,40 @@ export function KpiRow({ result, enemy }: { result: SimResult; enemy: EnemyProfi
 
 // ============================================================================ efficiency table
 
-type SortKey = 'name' | 'damage' | 'poise' | 'stamina' | 'seconds' | 'dps' | 'damagePerStamina' | 'startupFrames' | 'activeFrames' | 'safety';
+type SortKey =
+  | 'name'
+  | 'damage'
+  | 'poise'
+  | 'stamina'
+  | 'seconds'
+  | 'dps'
+  | 'damagePerStamina'
+  | 'startupFrames'
+  | 'activeFrames'
+  | 'safety'
+  // Phase 4
+  | 'onHitAdv'
+  | 'onBlockAdv'
+  | 'confirmTicks'
+  | 'realSeconds'
+  | 'risk30';
 
-const COLUMNS: { key: SortKey; label: string; title: string; render: (r: MoveEfficiencyRow) => string }[] = [
+const RISK_ORDER = { none: 0, low: 1, medium: 2, high: 3 } as const;
+const RISK_COLOR = { none: '#86efac', low: '#cbd5e1', medium: '#fbbf24', high: '#f87171' } as const;
+const fmtAdv = (v: number | null) => (v === null ? '—' : v > 0 ? `+${v}` : `${v}`);
+const advColor = (v: number | null) => (v === null ? undefined : v > 0 ? '#86efac' : v < 0 ? '#fca5a5' : undefined);
+
+/** Phase 4 columns (feel numbers from lib/frameAdvantage + lib/tickRate). */
+const FEEL_KEYS = new Set<SortKey>(['onHitAdv', 'onBlockAdv', 'confirmTicks', 'realSeconds', 'risk30']);
+
+const COLUMNS: {
+  key: SortKey;
+  label: string;
+  title: string;
+  render: (r: MoveEfficiencyRow) => string;
+  color?: (r: MoveEfficiencyRow) => string | undefined;
+  tip?: (r: MoveEfficiencyRow) => string | undefined;
+}[] = [
   { key: 'name', label: 'Move', title: 'Move name', render: (r) => r.name },
   { key: 'damage', label: 'Dmg', title: 'Damage of the full move vs this enemy', render: (r) => fmtNum(r.damage) },
   { key: 'poise', label: 'Poise', title: 'Poise damage', render: (r) => fmtNum(r.poise, 0) },
@@ -221,14 +259,53 @@ const COLUMNS: { key: SortKey; label: string; title: string; render: (r: MoveEff
   { key: 'startupFrames', label: 'Start', title: 'Startup frames (frames before the first active frame)', render: (r) => `${r.startupFrames}f` },
   { key: 'activeFrames', label: 'Act', title: 'Active frames', render: (r) => `${r.activeFrames}f` },
   { key: 'safety', label: 'Safe', title: 'Fraction of frames with Dodge Cancel or I-Frame', render: (r) => `${Math.round(r.safety * 100)}%` },
+  {
+    key: 'onHitAdv',
+    label: '+Hit',
+    title: 'On-hit advantage (frames): victim actionable − attacker end, hitstop included. — = no authored hit reaction',
+    render: (r) => fmtAdv(r.onHitAdv),
+    color: (r) => advColor(r.onHitAdv),
+  },
+  {
+    key: 'onBlockAdv',
+    label: '+Blk',
+    title: 'On-block advantage (frames), using blockstun. — = no authored hit reaction',
+    render: (r) => fmtAdv(r.onBlockAdv),
+    color: (r) => advColor(r.onBlockAdv),
+  },
+  {
+    key: 'confirmTicks',
+    label: 'Conf',
+    title: 'Hit-confirm window (frames from the visible hit to the last follow-up input) vs the human reaction time (Lab)',
+    render: (r) => (r.confirm === 'none' ? '—' : `${r.confirm === 'ok' ? 'OK' : 'TIGHT'} ${r.confirmTicks}`),
+    color: (r) => (r.confirm === 'ok' ? '#86efac' : r.confirm === 'tight' ? '#fbbf24' : undefined),
+  },
+  {
+    key: 'realSeconds',
+    label: 'Real',
+    title: 'Real duration of the full move incl. attacker hitstop on every predicted contact (s)',
+    render: (r) => r.realSeconds.toFixed(2),
+  },
+  {
+    key: 'risk30',
+    label: '30fps',
+    title: 'Worst-case risk at 30 fps with discrete hit checks (lib/tickRate): HIGH = an active window / hitbox can be skipped',
+    render: (r) => (r.risk30 === 'none' ? 'ok' : r.risk30.toUpperCase()),
+    color: (r) => RISK_COLOR[r.risk30],
+    tip: (r) => (r.risk30Reasons.length ? r.risk30Reasons.join(' · ') : undefined),
+  },
 ];
 
-export function EfficiencyTable({ rows, routeMoveIds }: { rows: MoveEfficiencyRow[]; routeMoveIds: string[] }) {
+/** React.memo: the Balance Sim re-renders it only when its own inputs change. */
+export const EfficiencyTable = memo(EfficiencyTableView);
+
+function EfficiencyTableView({ rows, routeMoveIds }: { rows: MoveEfficiencyRow[]; routeMoveIds: string[] }) {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const inRoute = useMemo(() => new Set(routeMoveIds), [routeMoveIds]);
   const sorted = useMemo(() => {
     if (!sort) return rows;
     const val = (r: MoveEfficiencyRow): number | string => {
+      if (sort.key === 'risk30') return RISK_ORDER[r.risk30];
       const v = r[sort.key];
       return v === null ? -Infinity : v;
     };
@@ -260,13 +337,15 @@ export function EfficiencyTable({ rows, routeMoveIds }: { rows: MoveEfficiencyRo
           {COLUMNS.map((c) => (
             <th
               key={c.key}
-              className={`border-b border-forge-700 px-1.5 py-1.5 font-semibold text-slate-400 ${c.key === 'name' ? 'text-left' : 'text-right'}`}
+              className={`border-b border-forge-700 px-1 py-0.5 font-semibold text-slate-400 ${c.key === 'name' ? 'text-left' : 'text-right'} ${
+                c.key === 'onHitAdv' ? 'border-l' : ''
+              } ${FEEL_KEYS.has(c.key) ? 'text-orange-200/80' : ''}`}
               title={c.title}
               aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
             >
               <button
                 type="button"
-                className={`inline-flex cursor-pointer items-center gap-0.5 hover:text-slate-200 ${sort?.key === c.key ? 'text-ember-300' : ''}`}
+                className={`inline-flex h-6 min-w-6 cursor-pointer items-center justify-center gap-0.5 rounded px-0.5 hover:text-slate-200 ${sort?.key === c.key ? 'text-ember-300' : ''}`}
                 onClick={() => toggle(c.key)}
                 data-testid={`sim-eff-sort-${c.key}`}
               >
@@ -285,15 +364,19 @@ export function EfficiencyTable({ rows, routeMoveIds }: { rows: MoveEfficiencyRo
             data-testid={`sim-eff-row-${r.moveId}`}
           >
             {COLUMNS.map((c) => {
-              const v = c.key === 'name' ? null : (r[c.key] as number | null);
+              const v = c.key === 'name' || c.key === 'risk30' ? null : (r[c.key] as number | null);
               const isBest = v !== null && best[c.key] !== undefined && v === best[c.key];
+              const feel = FEEL_KEYS.has(c.key);
               return (
                 <td
                   key={c.key}
                   className={`px-1.5 py-1 whitespace-nowrap ${c.key === 'name' ? 'max-w-36 truncate text-left' : 'text-right'} ${
                     isBest ? 'font-semibold text-ember-300' : ''
-                  }`}
-                  title={c.key === 'name' ? (inRoute.has(r.moveId) ? `${r.name} (in route)` : r.name) : undefined}
+                  } ${feel && c.key === 'onHitAdv' ? 'border-l border-forge-700' : ''}`}
+                  style={c.color ? { color: c.color(r) } : undefined}
+                  title={c.key === 'name' ? (inRoute.has(r.moveId) ? `${r.name} (in route)` : r.name) : c.tip?.(r)}
+                  data-testid={feel ? `sim-eff-${c.key}-${r.moveId}` : undefined}
+                  data-value={feel ? (c.key === 'risk30' ? r.risk30 : c.key === 'confirmTicks' ? r.confirm : String(r[c.key] ?? '')) : undefined}
                 >
                   {c.key === 'name' && (
                     <span

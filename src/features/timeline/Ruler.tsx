@@ -95,16 +95,16 @@ export const Ruler = memo(function Ruler({ ppf, totalFrames, fps, width }: Ruler
           >
             <div className={`absolute bottom-0 left-0 h-[11px] w-px ${pastEnd ? 'bg-forge-500' : 'bg-slate-400'}`} />
             <div
-              className={`num absolute top-[2px] left-[3px] font-mono text-[10px] leading-3 whitespace-nowrap ${
-                pastEnd ? 'text-forge-500' : 'text-slate-300'
+              className={`num absolute top-[2px] left-[3px] font-mono text-[11px] leading-3 whitespace-nowrap ${
+                pastEnd ? 'text-forge-400' : 'text-slate-300'
               }`}
             >
               {f}
             </div>
             {spacing.showSeconds && (
               <div
-                className={`num absolute top-[13px] left-[3px] font-mono text-[9px] leading-3 whitespace-nowrap ${
-                  pastEnd ? 'text-forge-600' : 'text-forge-300'
+                className={`num absolute top-[15px] left-[3px] font-mono text-[11px] leading-3 whitespace-nowrap ${
+                  pastEnd ? 'text-forge-400' : 'text-forge-300'
                 }`}
               >
                 {framesToSeconds(f, fps).toFixed(2)}s
@@ -115,7 +115,7 @@ export const Ruler = memo(function Ruler({ ppf, totalFrames, fps, width }: Ruler
       })}
       {/* move end boundary */}
       <div className="pointer-events-none absolute top-0 bottom-0 w-px bg-ember-600" style={{ left: endPx }}>
-        <span className="absolute top-[2px] left-[3px] rounded-sm bg-ember-700/80 px-1 text-[9px] leading-3 font-bold tracking-wide text-white uppercase">
+        <span className="absolute top-[2px] left-[3px] rounded-sm bg-ember-700 px-1 text-[11px] leading-3 font-bold tracking-wide text-white uppercase">
           End {totalFrames}f
         </span>
       </div>

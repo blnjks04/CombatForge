@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
-import { Gauge, Info } from 'lucide-react';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { Gauge, Info, Minus, Plus } from 'lucide-react';
 import { NumberField } from '../../components/ui/NumberField';
-import { MOTION_TYPES, MOTION_TYPE_LABELS } from '../../lib/constants';
+import { MOTION_TYPES, MOTION_TYPE_LABELS, WINDOW_TYPE_META } from '../../lib/constants';
+import { findMove } from '../../lib/combatMath';
+import { getPhaseSpan, resizePhase, type PhaseName } from '../../lib/phaseEdit';
 import { useCombatStore } from '../../store/useCombatStore';
 import type { MotionType, MoveData, Vec3, WeaponArchetype } from '../../types/combat';
-import { MAX_TOTAL_FRAMES, MIN_TOTAL_FRAMES, applyTotalFrames } from '../../lib/frames';
 import { deriveGameplayTag } from './inspectorLogic';
+import { sameMove } from './gesture';
+import { TotalFramesField } from './TotalFramesField';
 import { Section } from './ui';
 
 const st = () => useCombatStore.getState();
@@ -155,23 +158,8 @@ export function CoreStatsSection({ move }: { move: MoveData }) {
   };
   return (
     <Section title="Core stats" icon={<Gauge className="h-3 w-3" />}>
-      <NumberField
-        label="Total frames"
-        unit={`f · ${(move.totalFrames / move.fps).toFixed(2)}s`}
-        value={move.totalFrames}
-        min={MIN_TOTAL_FRAMES}
-        max={MAX_TOTAL_FRAMES}
-        step={1}
-        integer
-        slider
-        testId="input-total-frames"
-        title="줄이면 모든 프레임 윈도우·히트박스가 새 범위 안으로 잘립니다."
-        onChange={(v) =>
-          st().mutateMove(move.id, 'Edit total frames', (m) => applyTotalFrames(m, v), {
-            coalesceKey: `move-total-${move.id}`,
-          })
-        }
-      />
+      <TotalFramesField key={move.id} move={move} />
+      <PhaseButtons move={move} />
       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
         <NumberField
           label="Base damage"
@@ -204,7 +192,12 @@ export function CoreStatsSection({ move }: { move: MoveData }) {
           onChange={(v) => st().updateMove(move.id, { staminaCost: v }, { coalesceKey: `move-stamina-${move.id}` })}
         />
         <NumberField
-          label="Hitstop"
+          label={move.hitstop ? 'Hitstop (legacy)' : 'Hitstop'}
+          title={
+            move.hitstop
+              ? 'Hitstop 섹션에서 공격자/피격자 히트스톱을 따로 지정 중입니다. 이 값은 legacy 값으로 보관만 됩니다.'
+              : '양쪽 모두 정지(freeze)하는 기존 히트스톱 프레임. Hitstop 섹션에서 공격자/피격자를 따로 지정할 수 있습니다.'
+          }
           unit="f"
           value={move.hitstopFrames}
           min={0}
@@ -236,5 +229,80 @@ export function CoreStatsSection({ move }: { move: MoveData }) {
         </div>
       </div>
     </Section>
+  );
+}
+
+const PHASES: PhaseName[] = ['startup', 'active', 'recovery'];
+
+/**
+ * Ripple-resizes a phase of the CURRENT store move (pure `resizePhase`, every later range shifts).
+ * Rapid clicks on the same phase coalesce into one undo step. Returns false when nothing changed.
+ */
+export function nudgePhase(moveId: string, phase: PhaseName, delta: number): boolean {
+  const cur = findMove(st().project, moveId)?.move;
+  if (!cur || delta === 0) return false;
+  const next = resizePhase(cur, phase, delta);
+  if (sameMove(cur, next)) return false;
+  st().replaceMove(moveId, next, `Resize ${phase}`, { coalesceKey: `phase-${phase}-${moveId}` });
+  return true;
+}
+
+/** Startup / active / recovery −1 / +1 (Shift = ±5) with ripple, showing each phase's length. */
+function PhaseButtons({ move }: { move: MoveData }) {
+  const click = (phase: PhaseName, sign: 1 | -1) => (e: MouseEvent) => {
+    nudgePhase(move.id, phase, sign * (e.shiftKey ? 5 : 1));
+  };
+  return (
+    <div className="grid grid-cols-3 gap-1" data-testid="phase-buttons">
+      {PHASES.map((phase) => {
+        const span = getPhaseSpan(move, phase);
+        const len = span ? span.endFrame - span.startFrame + 1 : 0;
+        const meta = WINDOW_TYPE_META[phase];
+        return (
+          <div
+            key={phase}
+            className="flex min-w-0 flex-wrap items-center gap-0.5 rounded border border-forge-700 bg-forge-850 py-0.5 pr-0.5 pl-1.5"
+            style={{ boxShadow: `inset 2px 0 0 ${meta.color}` }}
+            title={
+              span
+                ? `${meta.label} f${span.startFrame}–${span.endFrame}${span.derived ? ' (윈도우 없음: 주변 구간에서 계산)' : ''}. −/+ 는 이후 모든 구간을 밀고 당깁니다 (Shift = ±5f).`
+                : `${meta.label} 구간을 찾을 수 없습니다 (Active 윈도우나 히트박스가 필요).`
+            }
+          >
+            {/* label + length never truncate: in a narrow panel the −/+ pair wraps under them */}
+            <span className="flex-auto text-[11px] font-semibold tracking-wide whitespace-nowrap uppercase" style={{ color: meta.color }}>
+              {meta.short}
+              <span className="num ml-1 text-slate-200 normal-case" data-testid={`phase-len-${phase}`}>
+                {len}f
+              </span>
+            </span>
+            <span className="ml-auto flex shrink-0">
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon h-6 w-6"
+                title={`${meta.label} −1f (Shift −5f), 이후 구간 당김`}
+                aria-label={`Shorten ${meta.label}`}
+                data-testid={`btn-phase-${phase}-dec`}
+                disabled={!span || len <= 1}
+                onClick={click(phase, -1)}
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon h-6 w-6"
+                title={`${meta.label} +1f (Shift +5f), 이후 구간 밀기`}
+                aria-label={`Lengthen ${meta.label}`}
+                data-testid={`btn-phase-${phase}-inc`}
+                disabled={!span}
+                onClick={click(phase, 1)}
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }

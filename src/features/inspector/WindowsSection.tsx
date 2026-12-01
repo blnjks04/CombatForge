@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Layers, Plus, Trash2 } from 'lucide-react';
-import { WINDOW_TYPES, WINDOW_TYPE_META } from '../../lib/constants';
+import { CANCEL_CONDITIONS, CANCEL_CONDITION_META, WINDOW_TYPES, WINDOW_TYPE_META } from '../../lib/constants';
 import { rangeLength } from '../../lib/combatMath';
+import { isCancelWindowType } from '../../lib/hitFeel';
 import { useCombatStore } from '../../store/useCombatStore';
-import type { FrameWindowType, MoveData } from '../../types/combat';
-import { defaultWindowRange, editRangeEdge } from './inspectorLogic';
-import { ColorDot, MiniNumberInput, Section } from './ui';
+import type { CancelCondition, FrameWindowType, MoveData } from '../../types/combat';
+import { defaultWindowRange } from './inspectorLogic';
+import { ColorDot, RangeInputs, Section, legibleOnDark } from './ui';
 import { markSelected } from '../timeline/selectionFocus';
 
 const st = () => useCombatStore.getState();
@@ -14,7 +15,6 @@ const st = () => useCombatStore.getState();
 export function WindowsSection({ move }: { move: MoveData }) {
   const selectedWindowId = useCombatStore((s) => s.selectedWindowId);
   const [newType, setNewType] = useState<FrameWindowType>('active');
-  const last = Math.max(0, move.totalFrames - 1);
 
   const add = () => {
     const { currentFrame } = st();
@@ -81,39 +81,41 @@ export function WindowsSection({ move }: { move: MoveData }) {
                       }`}
                       style={{ boxShadow: `inset 2px 0 0 ${meta.color}` }}
                     >
-                      <span className="w-6 shrink-0 font-mono text-[10px]" style={{ color: meta.color }}>
+                      <span className="w-6 shrink-0 font-mono text-[10px]" style={{ color: legibleOnDark(meta.color) }}>
                         {meta.short}
                       </span>
-                      <MiniNumberInput
-                        ariaLabel={`${meta.label} start frame`}
-                        value={w.startFrame}
-                        min={0}
-                        max={last}
-                        testId={`window-start-${w.id}`}
-                        onChange={(v) =>
-                          v !== null &&
-                          st().updateWindow(move.id, w.id, editRangeEdge(w, 'start', v, move.totalFrames), {
-                            coalesceKey: `win-start-${w.id}`,
-                          })
-                        }
+                      <RangeInputs
+                        label={meta.label}
+                        range={w}
+                        totalFrames={move.totalFrames}
+                        startTestId={`window-start-${w.id}`}
+                        endTestId={`window-end-${w.id}`}
+                        onChange={(r) => st().updateWindow(move.id, w.id, r, { coalesceKey: `win-range-${w.id}` })}
                       />
-                      <span className="text-[10px] text-forge-400">–</span>
-                      <MiniNumberInput
-                        ariaLabel={`${meta.label} end frame`}
-                        value={w.endFrame}
-                        min={0}
-                        max={last}
-                        testId={`window-end-${w.id}`}
-                        onChange={(v) =>
-                          v !== null &&
-                          st().updateWindow(move.id, w.id, editRangeEdge(w, 'end', v, move.totalFrames), {
-                            coalesceKey: `win-end-${w.id}`,
-                          })
-                        }
-                      />
+                      {isCancelWindowType(w.type) && (
+                        <select
+                          className="input h-6 w-[52px] flex-none px-0.5 text-[10px] font-semibold"
+                          style={{ color: legibleOnDark(CANCEL_CONDITION_META[w.condition ?? 'always'].color) }}
+                          aria-label={`${meta.label} condition`}
+                          title={`캔슬 조건: ${CANCEL_CONDITION_META[w.condition ?? 'always'].description}`}
+                          data-testid={`window-condition-${w.id}`}
+                          value={w.condition ?? 'always'}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            const c = e.target.value as CancelCondition;
+                            st().updateWindow(move.id, w.id, { condition: c === 'always' ? undefined : c });
+                          }}
+                        >
+                          {CANCEL_CONDITIONS.map((c) => (
+                            <option key={c} value={c} title={CANCEL_CONDITION_META[c].description}>
+                              {CANCEL_CONDITION_META[c].short}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       <span className="num ml-auto text-[10px] text-forge-300">{rangeLength(w)}f</span>
                       <button
-                        className="btn btn-ghost btn-icon h-5 w-5 hover:text-red-300"
+                        className="btn btn-ghost btn-icon h-6 w-6 hover:text-red-300"
                         title="윈도우 삭제"
                         aria-label={`Delete ${meta.label} window`}
                         data-testid={`btn-delete-window-${w.id}`}

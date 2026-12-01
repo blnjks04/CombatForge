@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, MousePointerClick, Plus, Route as RouteIcon, Trash2, X } from 'lucide-react';
 import { COMBO_INPUT_META } from '../../lib/constants';
 import { computeRouteStats } from '../../lib/combatMath';
+import { resolveFeelOptions } from '../../lib/hitFeel';
 import { useActiveEnemy, useActiveRoute, useCombatStore } from '../../store/useCombatStore';
-import type { WeaponArchetype } from '../../types/combat';
+import type { FeelOptions, WeaponArchetype } from '../../types/combat';
 import { fmt } from '../inspector/inspectorLogic';
+import { legibleOnDark } from '../inspector/ui';
 import {
   appendStep,
+  computeRouteFeel,
+  type LinkBadge,
   linkedNextSteps,
   moveStep,
   nextRouteName,
@@ -45,7 +49,7 @@ export function RoutePanel({ weapon }: { weapon: WeaponArchetype }) {
       <div className="flex items-center gap-1.5">
         <RouteIcon className="h-3.5 w-3.5 text-forge-300" />
         <span className="section-title">Combo routes</span>
-        <span className="text-[10px] text-forge-400">{weapon.comboRoutes.length}</span>
+        <span className="text-[11px] text-forge-400">{weapon.comboRoutes.length}</span>
         <button
           className="btn ml-auto h-6 px-2"
           data-testid="btn-new-route"
@@ -186,6 +190,7 @@ function RouteSteps({
   nameOf: (id: string) => string;
 }) {
   const stats = computeRouteStats(weapon, moveIds);
+  const feel = useRouteFeel(weapon, moveIds);
   const byId = new Map(weapon.moves.map((m) => [m.id, m]));
   if (moveIds.length === 0) {
     return <div className="rounded border border-dashed border-forge-600 px-2 py-2 text-center text-[11px] text-forge-300">단계가 없습니다.</div>;
@@ -201,24 +206,24 @@ function RouteSteps({
         return (
           <li key={`${id}-${i}`} data-testid={`route-step-${i}`}>
             <div
-              className={`group flex items-center gap-1.5 rounded border px-1.5 py-1 ${
+              className={`group flex items-center gap-1.5 rounded border px-1.5 py-0.5 ${
                 isSel ? 'border-ember-500/50 bg-ember-500/10' : 'border-forge-700 bg-forge-850'
               } ${!move ? 'border-red-800/70' : ''}`}
             >
-              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-ember-500 px-1 text-[9px] font-bold text-white">
+              <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-ember-700 px-1 text-[11px] font-bold text-white">
                 {i + 1}
               </span>
               <button
-                className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${move ? 'text-slate-200 hover:text-ember-300' : 'text-red-300'}`}
+                className={`min-h-6 min-w-0 flex-1 truncate rounded text-left text-xs font-medium ${move ? 'text-slate-200 hover:text-ember-300' : 'text-red-300'}`}
                 title="그래프에서 선택"
                 onClick={() => move && st().selectMove(id)}
               >
                 {nameOf(id)}
               </button>
               <span className="num text-[10px] text-forge-300">{stats.steps[i]?.framesUsed ?? '—'}f</span>
-              <span className="flex opacity-60 group-hover:opacity-100">
+              <span className="flex opacity-60 group-focus-within:opacity-100 group-hover:opacity-100">
                 <button
-                  className="btn btn-ghost btn-icon h-5 w-5"
+                  className="btn btn-ghost btn-icon h-6 w-6"
                   title="위로"
                   aria-label="Move step up"
                   disabled={i === 0}
@@ -227,7 +232,7 @@ function RouteSteps({
                   <ArrowUp className="h-3 w-3" />
                 </button>
                 <button
-                  className="btn btn-ghost btn-icon h-5 w-5"
+                  className="btn btn-ghost btn-icon h-6 w-6"
                   title="아래로"
                   aria-label="Move step down"
                   disabled={i === moveIds.length - 1}
@@ -236,7 +241,7 @@ function RouteSteps({
                   <ArrowDown className="h-3 w-3" />
                 </button>
                 <button
-                  className="btn btn-ghost btn-icon h-5 w-5 hover:text-red-300"
+                  className="btn btn-ghost btn-icon h-6 w-6 hover:text-red-300"
                   title="단계 제거"
                   aria-label="Remove step"
                   data-testid={`btn-route-remove-step-${i}`}
@@ -247,14 +252,15 @@ function RouteSteps({
               </span>
             </div>
             {next && (
-              <div className="flex items-center gap-1 py-0.5 pl-[22px] text-[10px]">
+              <div className="flex flex-wrap items-center gap-1 py-0.5 pl-[22px] text-[11px]">
                 {link ? (
                   <>
                     <span className="h-3 w-px" style={{ background: COMBO_INPUT_META[link.input].color }} />
-                    <span className="font-semibold" style={{ color: COMBO_INPUT_META[link.input].color }}>
+                    <span className="font-semibold" style={{ color: legibleOnDark(COMBO_INPUT_META[link.input].color) }}>
                       {COMBO_INPUT_META[link.input].label}
                     </span>
                     <span className="num text-forge-300">@f{stats.steps[i]?.framesUsed}</span>
+                    {feel.steps[i]?.next && <ClassBadge badge={feel.steps[i].next!} testId={`route-link-class-${i}`} />}
                   </>
                 ) : (
                   broken && (
@@ -291,9 +297,9 @@ function Stat({
     tone === 'warn' ? 'border-red-800/80 bg-red-950/30' : tone === 'good' ? 'border-emerald-800/70 bg-emerald-950/20' : 'border-forge-700 bg-forge-850';
   return (
     <div className={`min-w-0 rounded border px-2 py-1 ${toneCls}`} data-testid={testId} title={title}>
-      <div className="truncate text-[9.5px] font-semibold tracking-wider text-forge-300 uppercase">{label}</div>
+      <div className="text-[11px] leading-tight font-semibold tracking-wider break-words text-forge-300 uppercase">{label}</div>
       <div className="num truncate text-[13px] leading-tight font-semibold text-slate-100">{value}</div>
-      {sub && <div className={`num truncate text-[10px] ${tone === 'warn' ? 'text-red-300' : 'text-forge-300'}`}>{sub}</div>}
+      {sub && <div className={`num text-[11px] leading-snug break-words ${tone === 'warn' ? 'text-red-300' : 'text-forge-300'}`}>{sub}</div>}
     </div>
   );
 }
@@ -302,6 +308,7 @@ export function RouteSummary({ weapon, moveIds }: { weapon: WeaponArchetype; mov
   const enemy = useActiveEnemy();
   const player = useCombatStore((s) => s.project.player);
   const stats = computeRouteStats(weapon, moveIds, { enemy, player });
+  const feel = useRouteFeel(weapon, moveIds);
   const breakIdx = poiseBreakStep(
     stats.steps.map((s) => s.poise),
     enemy?.maxPoise,
@@ -333,15 +340,16 @@ export function RouteSummary({ weapon, moveIds }: { weapon: WeaponArchetype; mov
           </span>
         )}
       </div>
-      <div className="text-[10px] text-forge-400">
+      <div className="text-[11px] text-forge-400">
         vs {enemy ? `${enemy.name} (DEF ${enemy.defense}, Poise ${enemy.maxPoise})` : '—'} · ATK {player.attackPower}%
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         <Stat
           label="Total time"
           value={`${stats.totalFrames}f`}
-          sub={`${stats.totalSeconds.toFixed(2)}s`}
+          sub={`${stats.totalSeconds.toFixed(2)}s · real ${feel.totalRealTicks}f`}
           testId="route-total-time"
+          title={`프레임 데이터 합계 ${stats.totalFrames}f. 히트스톱 ${feel.totalHitstopTicks}f${feel.totalSlowMoTicks ? `와 슬로모션 ${feel.totalSlowMoTicks}f` : ''}를 포함한 실제 재생 시간은 ${feel.totalRealTicks}f (${(feel.totalRealTicks / 60).toFixed(2)}s, 예측 적중 기준).`}
         />
         <Stat label="Total damage" value={fmt(stats.totalDamage, 1)} sub={`${stats.totalHits} hits · ${fmt(stats.dps, 1)} DPS`} testId="route-total-damage" />
         <Stat
@@ -359,19 +367,35 @@ export function RouteSummary({ weapon, moveIds }: { weapon: WeaponArchetype; mov
           tone={breakIdx !== null ? 'good' : 'default'}
           testId="route-total-poise"
         />
+        <Stat
+          label="Real time (hitstop)"
+          value={`${feel.totalRealTicks}f`}
+          sub={`${(feel.totalRealTicks / 60).toFixed(2)}s · +${feel.totalHitstopTicks}f stop${feel.totalSlowMoTicks ? ` + ${feel.totalSlowMoTicks}f slow` : ''}`}
+          testId="route-real-time"
+          title="히트스톱(공격자 정지/슬로우)과 slow_mo 큐까지 포함한 실제 재생 길이 (스튜디오 실제 시간 표시·Balance Sim Real DPS와 같은 computeRealTime). 각 단계는 전환 프레임이 화면에 보이는 첫 틱까지 계산합니다."
+        />
+        <Stat
+          label="Combo check"
+          value={comboVerdict(feel.steps.map((s) => s.next))}
+          sub={comboSub(feel.steps.map((s) => s.next))}
+          tone={comboTone(feel.steps.map((s) => s.next))}
+          testId="route-combo-check"
+          title="각 연결이 진짜 콤보(상대 경직 중 적중)인지: 선행 기술의 Hit reaction 경직과 히트스톱으로 계산합니다."
+        />
       </div>
       {stats.steps.length > 0 && (
-        <div className="overflow-hidden rounded border border-forge-700">
-          <table className="num w-full text-[10.5px]" data-testid="route-breakdown">
-            <thead className="bg-forge-800 text-[9.5px] tracking-wider text-forge-300 uppercase">
+        <div className="overflow-x-auto rounded border border-forge-700">
+          <table className="num w-full text-[11px]" data-testid="route-breakdown">
+            <thead className="bg-forge-800 text-[11px] text-forge-300 uppercase">
               <tr>
                 <th className="px-1.5 py-1 text-left font-semibold">#</th>
-                <th className="px-1 py-1 text-left font-semibold">Move</th>
-                <th className="px-1 py-1 text-right font-semibold" title="루트 시작 기준 시작 프레임">Start</th>
-                <th className="px-1 py-1 text-right font-semibold" title="실제로 재생되는 프레임 수">Used</th>
-                <th className="px-1 py-1 text-left font-semibold" title="다음 단계로 가는 입력">Link</th>
-                <th className="px-1 py-1 text-right font-semibold">Dmg</th>
-                <th className="px-1.5 py-1 text-right font-semibold" title="누적 강인도 피해">Σ Poise</th>
+                <th className="px-0.5 py-1 text-left font-semibold">Move</th>
+                <th className="px-0.5 py-1 text-right font-semibold" title="루트 시작 기준 시작 프레임">Start</th>
+                <th className="px-0.5 py-1 text-right font-semibold" title="실제로 재생되는 프레임 수">Used</th>
+                <th className="px-0.5 py-1 text-left font-semibold" title="다음 단계로 가는 입력 + 연결 판정 (TRUE = 진짜 콤보, GAP nf = 끊김, HIT = 적중 시에만, MOVE = 판정 없는 이동/회피 링크(콤보 판정 대상 아님), UNREACH = 불가)">Link</th>
+                <th className="px-0.5 py-1 text-right font-semibold" title="히트스톱 포함 실제 프레임">Real</th>
+                <th className="px-0.5 py-1 text-right font-semibold">Dmg</th>
+                <th className="px-1.5 py-1 text-right font-semibold whitespace-nowrap" title="누적 강인도 피해">Σ Poise</th>
               </tr>
             </thead>
             <tbody>
@@ -382,24 +406,36 @@ export function RouteSummary({ weapon, moveIds }: { weapon: WeaponArchetype; mov
                 return (
                   <tr key={`${s.move.id}-${i}`} className={`border-t border-forge-700 ${isBreak ? 'bg-emerald-950/30' : ''}`}>
                     <td className="px-1.5 py-0.5 text-forge-300">{i + 1}</td>
-                    <td className="max-w-[92px] truncate px-1 py-0.5 text-slate-200" title={s.move.name}>
+                    <td className="max-w-[92px] px-1 py-0.5 leading-tight break-words text-slate-200" title={s.move.name}>
                       {s.move.name}
                     </td>
-                    <td className="px-1 py-0.5 text-right text-forge-300">{s.startFrame}</td>
-                    <td className="px-1 py-0.5 text-right">{s.framesUsed}</td>
-                    <td className="px-1 py-0.5">
+                    <td className="px-0.5 py-0.5 text-right text-forge-300">{s.startFrame}</td>
+                    <td className="px-0.5 py-0.5 text-right">{s.framesUsed}</td>
+                    <td className="px-0.5 py-0.5 leading-tight">
                       {s.link ? (
-                        <span style={{ color: COMBO_INPUT_META[s.link.input].color }}>{COMBO_INPUT_META[s.link.input].label}</span>
+                        <span style={{ color: legibleOnDark(COMBO_INPUT_META[s.link.input].color) }}>{COMBO_INPUT_META[s.link.input].label}</span>
                       ) : broken ? (
                         <span className="text-red-400">broken</span>
                       ) : (
-                        <span className="text-forge-500">—</span>
+                        <span className="text-forge-400">—</span>
+                      )}
+                      {feel.steps[i]?.next && (
+                        <span
+                          className="ml-1 inline-block text-[11px] font-bold whitespace-nowrap"
+                          style={{ color: legibleOnDark(feel.steps[i].next!.color) }}
+                          title={`${feel.steps[i].next!.label}: ${feel.steps[i].next!.reason}`}
+                          data-testid={`route-row-class-${i}`}
+                          data-kind={feel.steps[i].next!.kind}
+                        >
+                          {shortKind(feel.steps[i].next!)}
+                        </span>
                       )}
                     </td>
-                    <td className="px-1 py-0.5 text-right text-red-300">{fmt(s.damage, 1)}</td>
+                    <td className="px-0.5 py-0.5 text-right text-forge-300">{feel.steps[i]?.realTicks ?? '—'}</td>
+                    <td className="px-0.5 py-0.5 text-right text-red-300">{fmt(s.damage, 1)}</td>
                     <td className={`px-1.5 py-0.5 text-right ${isBreak ? 'font-bold text-emerald-300' : ''}`}>
                       {fmt(cum, 0)}
-                      {isBreak && <span className="ml-1 rounded bg-emerald-700/60 px-1 text-[8.5px] text-emerald-100">BREAK</span>}
+                      {isBreak && <span className="ml-1 inline-block rounded bg-emerald-700/60 px-1 text-[11px] text-emerald-100">BREAK</span>}
                     </td>
                   </tr>
                 );
@@ -409,5 +445,60 @@ export function RouteSummary({ weapon, moveIds }: { weapon: WeaponArchetype; mov
         </div>
       )}
     </div>
+  );
+}
+
+function useRouteFeel(weapon: WeaponArchetype, moveIds: string[]) {
+  const feelOptions = useCombatStore((s) => s.project.feelOptions);
+  return useMemo(() => computeRouteFeel(weapon, moveIds, resolveFeelOptions({ feelOptions }) as FeelOptions), [weapon, moveIds, feelOptions]);
+}
+
+function shortKind(b: LinkBadge): string {
+  const k =
+    b.kind === 'true_combo' ? 'TRUE' : b.kind === 'link_gap' ? `GAP ${b.gapFrames}f` : b.kind === 'no_hit' ? 'MOVE' : b.kind === 'unreachable' ? 'UNREACH' : '?';
+  return b.onlyOnHit ? `${k} · HIT` : k;
+}
+
+/** Links with a hit on both sides (movement / cancel links — `no_hit` — are not combos and are not counted). */
+const hitLinks = (ls: LinkBadge[]) => ls.filter((l) => l.kind !== 'no_hit');
+
+function comboVerdict(links: (LinkBadge | null)[]): string {
+  const ls = links.filter((l): l is LinkBadge => !!l);
+  const hits = hitLinks(ls);
+  if (!hits.length) return ls.length ? 'move links' : '—';
+  const trueCount = hits.filter((l) => l.kind === 'true_combo').length;
+  return `${trueCount}/${hits.length} true`;
+}
+
+function comboSub(links: (LinkBadge | null)[]): string | undefined {
+  const ls = links.filter((l): l is LinkBadge => !!l);
+  if (!ls.length) return undefined;
+  const unreach = ls.filter((l) => l.kind === 'unreachable').length;
+  const gaps = ls.filter((l) => l.kind === 'link_gap').length;
+  const unknown = ls.filter((l) => l.kind === 'unknown').length;
+  const moves = ls.filter((l) => l.kind === 'no_hit').length;
+  const parts = [unreach ? `${unreach} unreachable` : '', gaps ? `${gaps} gap` : '', unknown ? `${unknown} no stun data` : ''].filter(Boolean);
+  const verdict = parts.length ? parts.join(' · ') : hitLinks(ls).length ? 'all true combos' : 'no hit to combo';
+  return moves ? `${verdict} · ${moves} move link${moves > 1 ? 's' : ''}` : verdict;
+}
+
+function comboTone(links: (LinkBadge | null)[]): 'warn' | 'good' | 'default' {
+  const ls = links.filter((l): l is LinkBadge => !!l);
+  if (ls.some((l) => l.kind === 'unreachable')) return 'warn';
+  const hits = hitLinks(ls);
+  return hits.length > 0 && hits.every((l) => l.kind === 'true_combo') ? 'good' : 'default';
+}
+
+function ClassBadge({ badge, testId }: { badge: LinkBadge; testId: string }) {
+  return (
+    <span
+      className="num ml-1 rounded px-1 text-[11px] font-bold tracking-wide whitespace-nowrap"
+      style={{ color: legibleOnDark(badge.color), background: `${badge.color}22`, border: `1px solid ${badge.color}55` }}
+      title={badge.reason}
+      data-testid={testId}
+      data-kind={badge.kind}
+    >
+      {badge.label}
+    </span>
   );
 }

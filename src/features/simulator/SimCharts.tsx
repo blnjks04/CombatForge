@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState, memo, type ReactNode } from 'react';
 import {
   Bar,
   BarChart,
@@ -15,6 +15,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { ScalingCurves, SimResult, WeaponComparisonRow } from './simEngine';
+import type { HitstopScaling } from './simFeel';
 import { AXIS_TICK, CHART, LEGEND_STYLE, TOOLTIP_PROPS, fmtNum, fmtSec } from './chartTheme';
 
 const MARGIN = { top: 6, right: 14, bottom: 2, left: 0 };
@@ -30,19 +31,22 @@ function MetricToggle<T extends string>({
   options,
   onChange,
   testId,
+  label,
 }: {
   value: T;
   options: { id: T; label: string }[];
   onChange: (v: T) => void;
   testId: string;
+  /** Accessible name of the button group. */
+  label: string;
 }) {
   return (
-    <div className="flex rounded border border-forge-600 p-0.5" role="group" data-testid={testId}>
+    <div className="flex rounded border border-forge-600 p-0.5" role="group" aria-label={label} data-testid={testId}>
       {options.map((o) => (
         <button
           key={o.id}
           type="button"
-          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase transition-colors ${
+          className={`inline-flex h-6 min-w-6 items-center justify-center rounded px-1.5 text-[11px] font-semibold tracking-wide uppercase transition-colors ${
             value === o.id ? 'bg-ember-500/20 text-ember-300' : 'text-slate-400 hover:text-slate-200'
           }`}
           aria-pressed={value === o.id}
@@ -56,9 +60,37 @@ function MetricToggle<T extends string>({
   );
 }
 
+/**
+ * Accessible wrapper for a chart: a named figure with a short text summary (screen readers only) of the
+ * numbers it shows. The SVG itself is unchanged (Recharts' own keyboard / tooltip layer stays).
+ */
+function ChartFigure({
+  label,
+  summary,
+  className,
+  children,
+  ...data
+}: { label: string; summary: string; className: string; children: ReactNode } & { [k: `data-${string}`]: string | number }) {
+  const id = useId();
+  return (
+    <div className={className} role="figure" aria-label={label} aria-describedby={id} {...data}>
+      <p id={id} className="sr-only">
+        {summary}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+const fromTo = (a: number | null | undefined, b: number | null | undefined, unit = '') =>
+  `${a === null || a === undefined ? '—' : `${fmtNum(a)}${unit}`} → ${b === null || b === undefined ? '—' : `${fmtNum(b)}${unit}`}`;
+
 // ============================================================================ weapon comparison
 
-export function WeaponCompareChart({
+/** React.memo: the Balance Sim re-renders it only when its own inputs change. */
+export const WeaponCompareChart = memo(WeaponCompareChartView);
+
+function WeaponCompareChartView({
   rows,
   selectedId,
   durationSec,
@@ -107,7 +139,18 @@ export function WeaponCompareChart({
   );
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-2 gap-2" data-testid="chart-weapon-compare" data-rows={height}>
+    <ChartFigure
+      className="grid h-full min-h-0 grid-cols-2 gap-2"
+      data-testid="chart-weapon-compare"
+      data-rows={height}
+      label="Weapon comparison: DPS until kill and time to kill"
+      summary={data
+        .map(
+          (r) =>
+            `${r.name}${r.id === selectedId ? ' (selected)' : ''}: ${fmtNum(r.dps)} DPS, TTK ${r.ttkSec === null ? `over ${durationSec}s (not killed)` : fmtSec(r.ttkSec)}`,
+        )
+        .join('; ')}
+    >
       <div className="flex min-h-0 flex-col">
         <div className="px-1 pb-1 text-[11px] font-medium text-slate-400">DPS (until kill)</div>
         <div className="min-h-0 flex-1">
@@ -132,7 +175,7 @@ export function WeaponCompareChart({
                 onClick={(_d, i) => data[i] && onSelect(data[i].id)}
               >
                 {cells('dps')}
-                <LabelList dataKey="dpsLabel" position="right" fill={CHART.text} fontSize={10} />
+                <LabelList dataKey="dpsLabel" position="right" fill={CHART.text} fontSize={11} />
               </Bar>
             </BarChart>
           </ResponsiveContainer>
@@ -170,19 +213,22 @@ export function WeaponCompareChart({
                 onClick={(_d, i) => data[i] && onSelect(data[i].id)}
               >
                 {cells('ttk')}
-                <LabelList dataKey="ttkLabel" position="right" fill={CHART.text} fontSize={10} />
+                <LabelList dataKey="ttkLabel" position="right" fill={CHART.text} fontSize={11} />
               </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
-    </div>
+    </ChartFigure>
   );
 }
 
 // ============================================================================ timeline
 
-export function TimelineChart({ result, maxPoise, maxStamina }: { result: SimResult; maxPoise: number; maxStamina: number }) {
+/** React.memo: the Balance Sim re-renders it only when its own inputs change. */
+export const TimelineChart = memo(TimelineChartView);
+
+function TimelineChartView({ result, maxPoise, maxStamina }: { result: SimResult; maxPoise: number; maxStamina: number }) {
   const data = result.samples;
   const dur = result.durationSec;
   const xAxisProps = {
@@ -199,7 +245,19 @@ export function TimelineChart({ result, maxPoise, maxStamina }: { result: SimRes
   const tooltipValue = (v: unknown) => fmtNum(toNum(v));
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-1" data-testid="chart-timeline">
+    <ChartFigure
+      className="flex h-full min-h-0 flex-col gap-1"
+      data-testid="chart-timeline"
+      label={`Combat timeline over ${dur}s: cumulative damage, enemy HP, stamina and enemy poise damage`}
+      summary={[
+        result.ttkSec !== null ? `Enemy killed at ${fmtSec(result.ttkSec)}` : `Enemy not killed within ${dur}s (${fmtNum(result.enemyHpAtEnd, 0)} HP left)`,
+        result.staminaDepletedAtSec !== null ? `stamina runs out at ${fmtSec(result.staminaDepletedAtSec)}` : 'stamina never runs out',
+        result.firstPoiseBreakAtSec !== null
+          ? `first poise break at ${fmtSec(result.firstPoiseBreakAtSec)} (${result.poiseBreakCount} in total)`
+          : 'no poise break',
+        `${result.totalHits} hits`,
+      ].join(', ')}
+    >
       <div className="min-h-0 flex-1">
         <ResponsiveContainer width="100%" height="100%" minHeight={60}>
           <LineChart data={data} syncId="sim-timeline" margin={MARGIN}>
@@ -231,7 +289,7 @@ export function TimelineChart({ result, maxPoise, maxStamina }: { result: SimRes
                 x={result.ttkSec}
                 stroke={CHART.ttk}
                 strokeDasharray="4 3"
-                label={{ value: `TTK ${result.ttkSec.toFixed(2)}s`, position: 'insideTopLeft', fill: CHART.ttk, fontSize: 10 }}
+                label={{ value: `TTK ${result.ttkSec.toFixed(2)}s`, position: 'insideTopLeft', fill: CHART.ttk, fontSize: 11 }}
               />
             )}
           </LineChart>
@@ -257,7 +315,7 @@ export function TimelineChart({ result, maxPoise, maxStamina }: { result: SimRes
                 stroke={CHART.poise}
                 strokeOpacity={0.7}
                 strokeDasharray="2 3"
-                label={{ value: `max poise ${fmtNum(maxPoise, 0)}`, position: 'insideBottomRight', fill: CHART.poiseBreak, fontSize: 10 }}
+                label={{ value: `max poise ${fmtNum(maxPoise, 0)}`, position: 'insideBottomRight', fill: CHART.poiseBreak, fontSize: 11 }}
               />
             )}
             <Line
@@ -283,7 +341,7 @@ export function TimelineChart({ result, maxPoise, maxStamina }: { result: SimRes
                 x={result.staminaDepletedAtSec}
                 stroke={CHART.staminaOut}
                 strokeDasharray="4 3"
-                label={{ value: 'Stamina 0', position: 'insideTopLeft', fill: CHART.staminaOut, fontSize: 10 }}
+                label={{ value: 'Stamina 0', position: 'insideTopLeft', fill: CHART.staminaOut, fontSize: 11 }}
               />
             )}
             {result.firstPoiseBreakAtSec !== null && (
@@ -291,13 +349,13 @@ export function TimelineChart({ result, maxPoise, maxStamina }: { result: SimRes
                 x={result.firstPoiseBreakAtSec}
                 stroke={CHART.poiseBreak}
                 strokeDasharray="4 3"
-                label={{ value: 'Break', position: 'insideTopRight', fill: CHART.poiseBreak, fontSize: 10 }}
+                label={{ value: 'Break', position: 'insideTopRight', fill: CHART.poiseBreak, fontSize: 11 }}
               />
             )}
           </LineChart>
         </ResponsiveContainer>
       </div>
-    </div>
+    </ChartFigure>
   );
 }
 
@@ -306,7 +364,10 @@ export function TimelineChart({ result, maxPoise, maxStamina }: { result: SimRes
 type ApMetric = 'dps' | 'ttk';
 type StMetric = 'dps' | 'out';
 
-export function ScalingChart({
+/** React.memo: the Balance Sim re-renders it only when its own inputs change. */
+export const ScalingChart = memo(ScalingChartView);
+
+function ScalingChartView({
   curves,
   attackPower,
   maxStamina,
@@ -332,7 +393,18 @@ export function ScalingChart({
   const stMax = curves.stamina[curves.stamina.length - 1]?.maxStamina ?? 0;
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-2 gap-3" data-testid="chart-scaling">
+    <ChartFigure
+      className="grid h-full min-h-0 grid-cols-2 gap-3"
+      data-testid="chart-scaling"
+      label={`Scaling: attack power to ${apName}, max stamina to ${stName}`}
+      summary={`Attack power ${apMin}% to ${apMax}%: ${apName} ${fromTo(
+        curves.attackPower[0]?.[apKey],
+        curves.attackPower[curves.attackPower.length - 1]?.[apKey],
+      )} (current ${attackPower}%). Max stamina ${stMin} to ${stMax}: ${stName} ${fromTo(
+        curves.stamina[0]?.[stKey],
+        curves.stamina[curves.stamina.length - 1]?.[stKey],
+      )} (current ${maxStamina}).`}
+    >
       <div className="flex min-h-0 flex-col">
         <div className="flex items-center justify-between gap-2 px-1 pb-1">
           <span className="text-[11px] font-medium text-slate-400">Attack power → {apName}</span>
@@ -340,6 +412,7 @@ export function ScalingChart({
             value={apMetric}
             onChange={setApMetric}
             testId="scaling-ap-metric"
+            label="Attack power chart metric"
             options={[
               { id: 'dps', label: 'DPS' },
               { id: 'ttk', label: 'TTK' },
@@ -378,7 +451,7 @@ export function ScalingChart({
                 x={attackPower}
                 stroke={CHART.muted}
                 strokeDasharray="3 3"
-                label={{ value: 'current', position: 'insideTopRight', fill: CHART.muted, fontSize: 10 }}
+                label={{ value: 'current', position: 'insideTopRight', fill: CHART.muted, fontSize: 11 }}
               />
               <Line
                 name={apName}
@@ -402,6 +475,7 @@ export function ScalingChart({
             value={stMetric}
             onChange={setStMetric}
             testId="scaling-stamina-metric"
+            label="Max stamina chart metric"
             options={[
               { id: 'dps', label: 'DPS' },
               { id: 'out', label: 'Out' },
@@ -439,7 +513,7 @@ export function ScalingChart({
                 x={maxStamina}
                 stroke={CHART.muted}
                 strokeDasharray="3 3"
-                label={{ value: 'current', position: 'insideTopRight', fill: CHART.muted, fontSize: 10 }}
+                label={{ value: 'current', position: 'insideTopRight', fill: CHART.muted, fontSize: 11 }}
               />
               <Line
                 name={stName}
@@ -456,6 +530,131 @@ export function ScalingChart({
           </ResponsiveContainer>
         </div>
       </div>
-    </div>
+    </ChartFigure>
+  );
+}
+
+// ============================================================================ hitstop scaling (Phase 4)
+
+type HsMetric = 'dps' | 'adv' | 'confirm';
+
+const HS_META: Record<HsMetric, { name: string; key: 'realDps' | 'onHitAdv' | 'confirmTicks'; color: string; unit: string }> = {
+  dps: { name: 'Real DPS (hitstop + slow-mo counted)', key: 'realDps', color: CHART.damage, unit: '' },
+  adv: { name: 'On-hit advantage (avg, f)', key: 'onHitAdv', color: '#4ade80', unit: 'f' },
+  confirm: { name: 'Hit-confirm window (avg, f)', key: 'confirmTicks', color: CHART.hp, unit: 'f' },
+};
+
+/**
+ * Hitstop frames (every route move) → real DPS / on-hit advantage / hit-confirm window.
+ * The dashed line is the DPS without hitstop (legacy KPI) or the human reaction time.
+ */
+/** React.memo: the Balance Sim re-renders it only when its own inputs change. */
+export const HitstopScalingChart = memo(HitstopScalingChartView);
+
+function HitstopScalingChartView({
+  scaling,
+  dpsNoHitstop,
+  humanReactionFrames,
+}: {
+  scaling: HitstopScaling;
+  dpsNoHitstop: number;
+  humanReactionFrames: number;
+}) {
+  const [metric, setMetric] = useState<HsMetric>('dps');
+  const meta = HS_META[metric];
+  const pts = scaling.points;
+  const xMax = pts[pts.length - 1]?.hitstopFrames ?? 0;
+  const hasValues = pts.some((p) => p[meta.key] !== null);
+  return (
+    <ChartFigure
+      className="flex h-full min-h-0 flex-col"
+      data-testid="chart-hitstop-scaling"
+      data-points={pts.length}
+      data-metric={metric}
+      label={`Hitstop frames to ${meta.name}`}
+      summary={
+        hasValues
+          ? `Hitstop 0f to ${xMax}f: ${meta.name} ${fromTo(pts[0]?.[meta.key], pts[pts.length - 1]?.[meta.key], meta.unit)} (current ${fmtNum(scaling.current, 1)}f).`
+          : 'No values for this metric.'
+      }
+    >
+      <div className="flex items-center justify-between gap-2 px-1 pb-1">
+        <span className="text-[11px] font-medium text-slate-400">Hitstop frames (all route moves) → {meta.name}</span>
+        <MetricToggle
+          value={metric}
+          onChange={setMetric}
+          testId="hitstop-scaling-metric"
+          label="Hitstop chart metric"
+          options={[
+            { id: 'dps', label: 'Real DPS' },
+            { id: 'adv', label: 'Adv' },
+            { id: 'confirm', label: 'Confirm' },
+          ]}
+        />
+      </div>
+      <div className="relative min-h-0 flex-1">
+        {!hasValues && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center px-6 text-center text-[11px] text-slate-400" data-testid="hitstop-scaling-empty">
+            {metric === 'adv' ? '루트 기술에 피격 리액션(hitstun)이 없어 유리 프레임을 알 수 없습니다.' : '적중 시 이어갈 캔슬/링크가 없습니다.'}
+          </div>
+        )}
+        <ResponsiveContainer width="100%" height="100%" minHeight={60}>
+          <LineChart data={pts} margin={MARGIN}>
+            <CartesianGrid stroke={CHART.grid} vertical={false} />
+            <XAxis
+              dataKey="hitstopFrames"
+              type="number"
+              domain={[0, xMax]}
+              tick={AXIS_TICK}
+              tickLine={false}
+              axisLine={{ stroke: CHART.axisLine }}
+              unit="f"
+            />
+            <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} width={40} domain={metric === 'adv' ? ['auto', 'auto'] : [0, 'auto']} />
+            <Tooltip
+              {...TOOLTIP_PROPS}
+              labelFormatter={(l) => `Hitstop ${fmtNum(toNum(l), 0)}f`}
+              formatter={(v) => [`${fmtNum(toNum(v))}${meta.unit}`, meta.name]}
+            />
+            <ReferenceLine
+              x={Math.round(scaling.current * 10) / 10}
+              stroke={CHART.muted}
+              strokeDasharray="3 3"
+              label={{ value: 'current', position: 'insideTopRight', fill: CHART.muted, fontSize: 11 }}
+            />
+            {metric === 'dps' && dpsNoHitstop > 0 && (
+              <ReferenceLine
+                y={dpsNoHitstop}
+                stroke={CHART.text}
+                strokeOpacity={0.5}
+                strokeDasharray="4 3"
+                label={{ value: `no hitstop ${fmtNum(dpsNoHitstop)}`, position: 'insideBottomLeft', fill: CHART.muted, fontSize: 11 }}
+              />
+            )}
+            {metric === 'confirm' && (
+              <ReferenceLine
+                y={humanReactionFrames}
+                stroke={CHART.staminaOut}
+                strokeOpacity={0.7}
+                strokeDasharray="4 3"
+                label={{ value: `reaction ${humanReactionFrames}f`, position: 'insideBottomRight', fill: CHART.staminaOut, fontSize: 11 }}
+              />
+            )}
+            {metric === 'adv' && <ReferenceLine y={0} stroke={CHART.muted} strokeOpacity={0.6} />}
+            <Line
+              name={meta.name}
+              dataKey={meta.key}
+              stroke={meta.color}
+              strokeWidth={2}
+              dot={{ r: 2.5, fill: meta.color, strokeWidth: 0 }}
+              activeDot={{ r: 4 }}
+              connectNulls={false}
+              type="linear"
+              isAnimationActive={false}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </ChartFigure>
   );
 }

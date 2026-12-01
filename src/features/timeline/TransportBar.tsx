@@ -28,10 +28,10 @@ export const FrameCounter = memo(function FrameCounter() {
       <span className="text-forge-300">F</span>
       <span className="min-w-[3ch] text-right font-semibold text-slate-50">{frame}</span>
       <span className="text-forge-400">/ {last}</span>
-      <span className="text-forge-500">|</span>
+      <span className="text-forge-400" aria-hidden="true">|</span>
       <span className="min-w-[6ch] text-right text-slate-300">{framesToSeconds(frame, move.fps).toFixed(3)}s</span>
       <span
-        className="rounded px-1.5 py-px text-[10px] font-semibold tracking-wide uppercase"
+        className="rounded px-1.5 py-px text-[11px] font-semibold tracking-wide uppercase"
         style={{ color, background: `${color}22`, boxShadow: `inset 0 0 0 1px ${color}55` }}
         data-testid="frame-counter-phase"
       >
@@ -110,7 +110,7 @@ export const TransportBar = memo(function TransportBar({
   const last = lastFrameIndex(totalFrames);
 
   return (
-    <div className="@container flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden border-b border-forge-700 bg-forge-850 px-2">
+    <div className="@container flex min-h-10 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-forge-700 bg-forge-850 px-2 py-1" role="group" aria-label="Playback">
       <div className="flex items-center gap-0.5">
         <button
           type="button"

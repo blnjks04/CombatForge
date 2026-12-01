@@ -35,7 +35,7 @@ export const PlayheadHead = memo(function PlayheadHead({ ppf }: { ppf: number })
       aria-hidden="true"
     >
       <div
-        className={`num absolute top-[3px] ${nearStart ? '' : '-translate-x-1/2'} cursor-ew-resize rounded-sm bg-ember-500 px-1 font-mono text-[10px] leading-[14px] font-bold text-forge-950 shadow`}
+        className={`num absolute top-[3px] ${nearStart ? '' : '-translate-x-1/2'} cursor-ew-resize rounded-sm bg-ember-500 px-1 font-mono text-[11px] leading-[14px] font-bold text-forge-950 shadow`}
         style={{ left: 0 }}
       >
         {frame}

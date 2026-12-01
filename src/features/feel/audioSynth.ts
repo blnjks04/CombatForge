@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { FeedbackCue } from '../../types/combat';
+import type { FeedbackCue, FeelOptions } from '../../types/combat';
 
 /*
  * Procedural hit-feel SFX on Web Audio (Phase 3, Worker B). No audio files.
@@ -8,8 +8,12 @@ import type { FeedbackCue } from '../../types/combat';
  * - playSfx(kind, opts): procedural sound. Silent no-op when Web Audio is unavailable (jsdom /
  *   tests), when muted / volume 0, or while the AudioContext is not running (autoplay policy:
  *   the sound is skipped, never queued). Never throws, never logs.
- * - playCueSound(cue): sfx_swing -> 'swing', sfx_impact -> 'impact'; camera_shake / vfx_spark are
- *   silent. intensity -> loudness/brightness, pitch -> frequency multiplier.
+ * - playCueSound(cue, opts?): sfx_swing -> 'swing', sfx_impact -> 'impact', rumble -> 'rumble' (a low
+ *   sub-bass thrum so the vibration is audible without a pad; × FeelOptions.rumbleScale, length =
+ *   durationFrames), slow_mo -> 'slowmo' (tape-stop sweep; depth = 1 − effective time scale incl.
+ *   FeelOptions.slowMoScale, silent when slow-mo is off). camera_shake / vfx_spark / hit_flash /
+ *   screen_flash / fov_kick are deliberately silent (purely visual; pair them with an sfx_impact).
+ *   intensity -> loudness/brightness, pitch -> frequency multiplier.
  * - resumeAudio(): call from a user gesture (creates / resumes the shared AudioContext).
  * - useAudioSettings: muted / volume (0..1) runtime settings, persisted in localStorage under
  *   AUDIO_STORAGE_KEY (not part of the project file).
@@ -30,15 +34,21 @@ import type { FeedbackCue } from '../../types/combat';
  *           5.03), 2 ms attack, long ringing decays (1.1 s low -> 0.3 s high), a bright high-passed
  *           noise click and a short low body thunk.
  * - dodge : wind: low-passed noise whose cutoff swells 250 -> 1400 -> 300 Hz with a soft swell.
+ * - rumble: 46 Hz + 69 Hz sines with a 22 Hz tremolo and low-passed noise grit, flat hold then release
+ *           (duration from the cue, default 0.2 s).
+ * - slowmo: tape-stop: sine 520 -> 70 Hz and band-passed noise 2400 -> 180 Hz, both sliding down
+ *           over ~0.55 s (pitch scales the start).
  */
 
-export type SfxKind = 'swing' | 'impact' | 'parry' | 'dodge';
+export type SfxKind = 'swing' | 'impact' | 'parry' | 'dodge' | 'rumble' | 'slowmo';
 
 export interface SfxOptions {
   /** 0..1 loudness / brightness scaler. Default 0.7. */
   intensity?: number;
   /** Playback-rate / pitch multiplier. Default 1. */
   pitch?: number;
+  /** Length in seconds for sustained kinds (rumble). Default 0.2. */
+  durationSec?: number;
 }
 
 // ----------------------------------------------------------------------------- settings
@@ -416,7 +426,84 @@ function dodge(k: VoiceKit, amp: number, p: number): void {
   g.connect(k.out);
 }
 
-const RECIPES: Record<SfxKind, (k: VoiceKit, amp: number, pitch: number) => void> = { swing, impact, parry, dodge };
+function rumble(k: VoiceKit, amp: number, p: number, durationSec = 0.2): void {
+  const t0 = k.t0;
+  const dur = Math.max(0.05, Math.min(3, durationSec));
+  const body = gainNode(k);
+  body.gain.setValueAtTime(EPS, t0);
+  body.gain.linearRampToValueAtTime(Math.max(EPS * 2, 0.5 * amp), t0 + 0.012);
+  body.gain.setValueAtTime(Math.max(EPS * 2, 0.5 * amp), t0 + dur);
+  body.gain.exponentialRampToValueAtTime(EPS, t0 + dur + 0.08);
+  // tremolo: an LFO wobbling a gain stage
+  const trem = k.node(k.ctx.createGain());
+  trem.gain.value = 0.65;
+  const lfo = k.ctx.createOscillator();
+  lfo.type = 'sine';
+  lfo.frequency.value = 22;
+  const depth = k.node(k.ctx.createGain());
+  depth.gain.value = 0.35;
+  lfo.connect(depth);
+  depth.connect(trem.gain);
+  k.source(lfo, t0, t0 + dur + 0.1);
+  trem.connect(body);
+  body.connect(k.out);
+  for (const [f, g] of [
+    [46, 1],
+    [69, 0.45],
+  ] as const) {
+    const o = k.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f * p;
+    const og = k.node(k.ctx.createGain());
+    og.gain.value = g;
+    o.connect(og);
+    og.connect(trem);
+    k.source(o, t0, t0 + dur + 0.1);
+  }
+  const src = noiseSource(k, t0, t0 + dur + 0.1);
+  const lp = filter(k, 'lowpass', 140 * p, 0.7);
+  const ng = k.node(k.ctx.createGain());
+  ng.gain.value = 0.25;
+  src.connect(lp);
+  lp.connect(ng);
+  ng.connect(trem);
+}
+
+function slowmo(k: VoiceKit, amp: number, p: number): void {
+  const t0 = k.t0;
+  const dur = 0.55;
+  const o = k.ctx.createOscillator();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(520 * p, t0);
+  o.frequency.exponentialRampToValueAtTime(70 * p, t0 + dur);
+  const og = gainNode(k);
+  og.gain.setValueAtTime(EPS, t0);
+  og.gain.linearRampToValueAtTime(Math.max(EPS * 2, 0.32 * amp), t0 + 0.03);
+  og.gain.exponentialRampToValueAtTime(EPS, t0 + dur);
+  o.connect(og);
+  og.connect(k.out);
+  k.source(o, t0, t0 + dur + 0.02);
+  const src = noiseSource(k, t0, t0 + dur + 0.02);
+  const bp = filter(k, 'bandpass', 2400 * p, 1.1);
+  bp.frequency.setValueAtTime(2400 * p, t0);
+  bp.frequency.exponentialRampToValueAtTime(180 * p, t0 + dur);
+  const ng = gainNode(k);
+  ng.gain.setValueAtTime(EPS, t0);
+  ng.gain.linearRampToValueAtTime(Math.max(EPS * 2, 0.3 * amp), t0 + 0.05);
+  ng.gain.exponentialRampToValueAtTime(EPS, t0 + dur);
+  src.connect(bp);
+  bp.connect(ng);
+  ng.connect(k.out);
+}
+
+const RECIPES: Record<SfxKind, (k: VoiceKit, amp: number, pitch: number, durationSec?: number) => void> = {
+  swing,
+  impact,
+  parry,
+  dodge,
+  rumble,
+  slowmo,
+};
 
 // ----------------------------------------------------------------------------- public API
 
@@ -435,20 +522,55 @@ export function playSfx(kind: SfxKind, opts: SfxOptions = {}): void {
     const amp = Math.max(0, Math.min(2, Number.isFinite(intensity) ? intensity : 0.7));
     if (amp <= 0) return;
     const p = Math.max(0.25, Math.min(4, Number.isFinite(pitch) && pitch > 0 ? pitch : 1));
-    beginVoice(e, kind, (k) => recipe(k, amp, p));
+    const dur = opts.durationSec;
+    beginVoice(e, kind, (k) => recipe(k, amp, p, dur !== undefined && Number.isFinite(dur) ? dur : undefined));
   } catch {
     /* never throw from audio */
   }
 }
 
-export function playCueSound(cue: Pick<FeedbackCue, 'type' | 'intensity' | 'pitch'>): void {
-  if (cue.type === 'sfx_swing') playSfx('swing', { intensity: cue.intensity, pitch: cue.pitch });
-  else if (cue.type === 'sfx_impact') playSfx('impact', { intensity: cue.intensity, pitch: cue.pitch });
+/** Cue fields playCueSound reads (the v3 extras are optional, so older callers keep working). */
+export type SoundCue = Pick<FeedbackCue, 'type' | 'intensity' | 'pitch'> & Partial<Pick<FeedbackCue, 'durationFrames' | 'timeScale'>>;
+
+/** Default rumble length (frames at 60 Hz) when a cue has no durationFrames (= CUE_DEFAULT_TICKS.rumble). */
+export const RUMBLE_DEFAULT_FRAMES = 12;
+
+const feelScale = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? 1 : Math.max(0, Math.min(2, v)));
+
+/**
+ * Plays the sound of a feedback cue (see the header for the mapping). `opts.feel` scales rumble
+ * (rumbleScale) and slow-mo (slowMoScale); silent kinds do nothing.
+ */
+export function playCueSound(cue: SoundCue, opts: { feel?: Partial<FeelOptions> | null } = {}): void {
+  const feel = opts.feel ?? null;
+  switch (cue.type) {
+    case 'sfx_swing':
+      playSfx('swing', { intensity: cue.intensity, pitch: cue.pitch });
+      return;
+    case 'sfx_impact':
+      playSfx('impact', { intensity: cue.intensity, pitch: cue.pitch });
+      return;
+    case 'rumble': {
+      const k = feelScale(feel?.rumbleScale);
+      const frames = cue.durationFrames !== undefined && cue.durationFrames > 0 ? cue.durationFrames : RUMBLE_DEFAULT_FRAMES;
+      playSfx('rumble', { intensity: (Number.isFinite(cue.intensity) ? cue.intensity : 0) * k, pitch: cue.pitch, durationSec: frames / 60 });
+      return;
+    }
+    case 'slow_mo': {
+      const ts = cue.timeScale !== undefined && Number.isFinite(cue.timeScale) ? Math.max(0.05, Math.min(1, cue.timeScale)) : 0.3;
+      const depth = (1 - ts) * feelScale(feel?.slowMoScale);
+      if (depth <= 0.001) return;
+      playSfx('slowmo', { intensity: Math.min(1, 0.35 + 0.65 * depth), pitch: cue.pitch });
+      return;
+    }
+    default:
+      return; // camera_shake / vfx_spark / hit_flash / screen_flash / fov_kick: visual only
+  }
 }
 
 /** True for cue types that produce a sound. */
 export function isSoundCue(type: FeedbackCue['type']): boolean {
-  return type === 'sfx_swing' || type === 'sfx_impact';
+  return type === 'sfx_swing' || type === 'sfx_impact' || type === 'rumble' || type === 'slow_mo';
 }
 
 /** Number of currently sounding voices (diagnostics / tests). */

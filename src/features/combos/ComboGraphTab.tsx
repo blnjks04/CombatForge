@@ -10,6 +10,7 @@ import { ComboGraphCanvas } from './ComboGraphCanvas';
 import { EdgeEditor } from './EdgeEditor';
 import { RoutePanel } from './RoutePanel';
 import { findLinkById } from './flowModel';
+import { legibleOnDark } from '../inspector/ui';
 import { computeAutoLayout } from './graphLogic';
 
 const st = () => useCombatStore.getState();
@@ -93,7 +94,7 @@ function ComboGraphTabInner() {
   return (
     <section className="panel h-full" data-testid="combo-graph" data-active={activeTab === 'combo'}>
       <div className="panel-header gap-2 normal-case">
-        <Network className="h-3.5 w-3.5" />
+        <Network className="h-3.5 w-3.5" aria-hidden="true" />
         <span className="tracking-wider uppercase">Combo Graph</span>
         <select
           className="input ml-2 h-6 w-44 text-[11px] font-medium tracking-normal"
@@ -111,19 +112,45 @@ function ComboGraphTabInner() {
             </option>
           ))}
         </select>
-        <span className="ml-2 text-[10px] font-medium tracking-normal text-forge-300">New link input</span>
-        <div className="flex gap-0.5" role="radiogroup" aria-label="Link input for new connections" data-testid="combo-link-input">
+        <span className="ml-2 text-[11px] font-medium tracking-normal text-forge-300">New link input</span>
+        <div
+          className="flex gap-0.5"
+          role="radiogroup"
+          aria-label="Link input for new connections"
+          data-testid="combo-link-input"
+          onKeyDown={(e) => {
+            // radio group: arrows move the choice (and focus), Home / End jump to the ends
+            const i = COMBO_INPUTS.indexOf(linkInput);
+            const n = COMBO_INPUTS.length;
+            const next =
+              e.key === 'ArrowRight' || e.key === 'ArrowDown'
+                ? (i + 1) % n
+                : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+                  ? (i - 1 + n) % n
+                  : e.key === 'Home'
+                    ? 0
+                    : e.key === 'End'
+                      ? n - 1
+                      : null;
+            if (next === null) return;
+            e.preventDefault();
+            setLinkInput(COMBO_INPUTS[next]);
+            e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=radio]')[next]?.focus();
+          }}
+        >
           {COMBO_INPUTS.map((i) => {
             const on = i === linkInput;
             const c = COMBO_INPUT_META[i].color;
             return (
               <button
                 key={i}
+                type="button"
                 role="radio"
                 aria-checked={on}
+                tabIndex={on ? 0 : -1}
                 data-testid={`link-input-${i}`}
-                className="btn h-6 px-1.5 text-[10.5px] tracking-normal normal-case"
-                style={on ? { borderColor: c, color: '#0b0f16', background: c } : { color: c }}
+                className="btn h-6 px-1.5 text-[11px] tracking-normal normal-case"
+                style={on ? { borderColor: c, color: '#0b0f16', background: c } : { color: legibleOnDark(c) }}
                 title={`새 연결을 ${COMBO_INPUT_META[i].label} 입력으로 생성`}
                 onClick={() => setLinkInput(i)}
               >
@@ -132,10 +159,10 @@ function ComboGraphTabInner() {
             );
           })}
         </div>
-        <span className="ml-auto hidden text-[10px] font-normal tracking-normal text-forge-400 xl:inline">
+        <span className="ml-auto hidden text-[11px] font-normal tracking-normal text-forge-400 xl:inline">
           핸들 드래그: 연결 · 더블클릭: Studio 편집 · Del: 링크 삭제
         </span>
-        <span className="num text-[10px] font-medium tracking-normal text-forge-300">
+        <span className="num text-[11px] font-medium tracking-normal text-forge-300">
           {weapon?.moves.length ?? 0} moves · {linkCount} links
         </span>
         <button className="btn h-6 px-2 tracking-normal normal-case" data-testid="btn-auto-layout" disabled={!weapon} onClick={autoLayout} title="루트 모션부터 BFS 계층 배치 (Undo 가능)">

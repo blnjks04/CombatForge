@@ -204,11 +204,11 @@ describe('UE5 pipeline: custom v2 data reaches the importer', () => {
     expect(plan.filter((m) => m.explicitMontage)).toHaveLength(2);
   });
 
-  it('cues of all four types become CF_Cue notifies with their tags; the last-frame cue is kept', () => {
+  it('cues of all types become CF_Cue notifies with their tags; the last-frame cue is kept', () => {
     const l1 = plan.find((m) => m.row === 'Greatsword_Light1')!;
     const cues = l1.notifies.filter((n) => n.kind === 'cue');
     expect(cues.map((c) => c.tag)).toEqual(FEEDBACK_CUE_TYPES.map(cueTag));
-    expect(cues.map((c) => c.startFrame)).toEqual([10, 15, 20, 25]);
+    expect(cues.map((c) => c.startFrame)).toEqual(FEEDBACK_CUE_TYPES.map((_, i) => 10 + i * 5));
     expect(cues.every((c) => c.track === 'Cue')).toBe(true); // different frames share one lane
     const kt = plan.find((m) => m.row === 'Katana_Light1')!;
     const last = kt.notifies.find((n) => n.kind === 'cue')!;

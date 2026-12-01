@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, type Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import type { MoveData, WeaponArchetype } from '../../../types/combat';
-import { selectActiveMove, useCombatStore } from '../../../store/useCombatStore';
+import { useCombatStore } from '../../../store/useCombatStore';
+import { poseFrameAt } from '../animTime';
+import { getDisplayFeel } from '../displayFeel';
 import { computePose, getMotionTiming } from '../pose';
 import { type Side, getBladeSegment } from '../skeleton';
 import { getWeaponSpec, getWeaponTipDistance } from '../weaponGeometry';
@@ -75,9 +77,10 @@ export function SwordTrail({ side }: { side: Side }) {
       return;
     }
     const s = useCombatStore.getState();
-    const move = selectActiveMove(s);
+    const d = getDisplayFeel();
+    const move = d.move;
     const weapon = selectMoveWeapon(s);
-    const frame = s.currentFrame;
+    const frame = d.frame;
     const k = last.current;
     if (k.move === move && k.weapon === weapon && k.frame === frame) return;
     last.current = { move, weapon, frame };
@@ -109,7 +112,7 @@ export function SwordTrail({ side }: { side: Side }) {
     const bb = base.b;
     for (let i = 0; i < n; i++) {
       const f = n > 1 ? start + ((end - start) * i) / (n - 1) : end;
-      const pose = computePose(move, f, timing);
+      const pose = computePose(move, poseFrameAt(move, f), timing);
       const [a, b] = getBladeSegment(pose, side, near, far, tmp.seg);
       pos.setXYZ(i * 2, a.x, a.y, a.z);
       pos.setXYZ(i * 2 + 1, b.x, b.y, b.z);

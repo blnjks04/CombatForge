@@ -145,11 +145,11 @@ function PatternInspector({ enemyId, p }: { enemyId: string; p: EnemyAttackPatte
         <FrameField label="Parry start" value={p.parryStart} min={0} max={last} testId="pattern-input-parryStart" onCommit={frame('parryStart')} />
         <FrameField label="Parry end" value={p.parryEnd} min={0} max={last} testId="pattern-input-parryEnd" onCommit={frame('parryEnd')} />
       </div>
-      <p className="text-[10px] leading-snug text-forge-400">
+      <p className="text-[11px] leading-snug text-forge-400">
         Perfect parry = first {PERFECT_PARRY_FRAMES} frames of the window (f{p.parryStart}–{perfectParryEnd(p)}). Window frames after active start only count
         while the strike has not connected.
       </p>
-      <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+      <label className="flex min-h-6 cursor-pointer items-center gap-2 text-xs text-slate-300">
         <input
           type="checkbox"
           className="accent-red-500"
@@ -160,7 +160,7 @@ function PatternInspector({ enemyId, p }: { enemyId: string; p: EnemyAttackPatte
         Unguardable <span className="text-forge-400">(evade only)</span>
       </label>
       <div className="grid grid-cols-2 items-end gap-x-3 gap-y-2">
-        <label className="flex cursor-pointer items-center gap-2 pb-1.5 text-xs text-slate-300" title="Boss phase: only use this pattern while HP% ≤ threshold">
+        <label className="flex min-h-6 cursor-pointer items-center gap-2 pb-1.5 text-xs text-slate-300" title="Boss phase: only use this pattern while HP% ≤ threshold">
           <input
             type="checkbox"
             className="accent-orange-500"
@@ -204,6 +204,85 @@ function PatternInspector({ enemyId, p }: { enemyId: string; p: EnemyAttackPatte
           ))}
         </select>
       </div>
+      <PatternV3Fields enemyId={enemyId} p={p} />
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------------- v3 optional fields
+
+type V3Field = 'trackUntilFrame' | 'turnRateDegPerSec' | 'hitstopFrames' | 'playerHitstunFrames' | 'playerBlockstunFrames' | 'guardStaminaDamage' | 'knockbackMeters';
+
+interface V3FieldMeta {
+  field: V3Field;
+  label: string;
+  unit: string;
+  min: number;
+  max: (p: EnemyAttackPattern) => number;
+  integer: boolean;
+  step?: number;
+  /** Value written when the field is enabled. */
+  initial: (p: EnemyAttackPattern) => number;
+  help: string;
+}
+
+const V3_FIELDS: V3FieldMeta[] = [
+  {
+    field: 'trackUntilFrame',
+    label: 'Track until',
+    unit: 'f',
+    min: 0,
+    max: (p) => p.totalFrames - 1,
+    integer: true,
+    initial: (p) => Math.max(0, p.activeStart - 6),
+    help: '이 프레임까지만 플레이어를 향해 회전합니다. 이후 방향이 고정되어 타이밍 맞춘 옆걸음으로 피할 수 있습니다.',
+  },
+  { field: 'turnRateDegPerSec', label: 'Turn rate', unit: '°/s', min: 0, max: () => 1440, integer: true, initial: () => 360, help: '추적 중 초당 회전 속도입니다.' },
+  { field: 'hitstopFrames', label: 'Hitstop', unit: 'f', min: 0, max: () => 60, integer: true, initial: () => 6, help: '이 공격이 맞았을 때 양쪽이 멈추는 프레임(히트스톱)입니다.' },
+  { field: 'playerHitstunFrames', label: 'Player hitstun', unit: 'f', min: 0, max: () => 180, integer: true, initial: () => 22, help: '맞은 플레이어의 경직 프레임입니다(기본 22).' },
+  { field: 'playerBlockstunFrames', label: 'Blockstun', unit: 'f', min: 0, max: () => 180, integer: true, initial: () => 12, help: '가드한 플레이어의 가드 경직 프레임입니다(기본 12).' },
+  { field: 'guardStaminaDamage', label: 'Guard stamina dmg', unit: '', min: 0, max: () => 1000, integer: true, initial: (p) => p.poiseDamage, help: '가드 시 깎이는 스태미나(가드 안정성 적용 전)입니다. 비우면 강인도 피해와 같습니다.' },
+  { field: 'knockbackMeters', label: 'Knockback', unit: 'm', min: 0, max: () => 10, integer: false, step: 0.1, initial: () => 0.6, help: '맞은 플레이어를 공격 방향으로 밀어내는 거리입니다.' },
+];
+
+/** v3 pattern data: each field is optional (unchecked = legacy behaviour, the field is removed). */
+function PatternV3Fields({ enemyId, p }: { enemyId: string; p: EnemyAttackPattern }) {
+  const set = (field: V3Field, v: number | undefined, coalesce: boolean) =>
+    useCombatStore.getState().updateEnemyPattern(enemyId, p.id, { [field]: v }, coalesce ? { coalesceKey: `pat-${p.id}-${field}` } : undefined);
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-forge-700 pt-2" data-testid="pattern-v3-fields">
+      <div className="label">Hit feel &amp; tracking (optional)</div>
+      {V3_FIELDS.map((m) => {
+        const value = p[m.field];
+        const on = value !== undefined;
+        return (
+          <div key={m.field} className="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2" title={m.help}>
+            {/* 24×24 click area around the checkbox */}
+            <label className="mb-0.5 flex h-6 w-6 cursor-pointer items-center justify-center">
+              <input
+                type="checkbox"
+                className="accent-emerald-500"
+                aria-label={`Enable ${m.label}`}
+                checked={on}
+                data-testid={`pattern-input-${m.field}-enabled`}
+                onChange={(e) => set(m.field, e.target.checked ? Math.min(m.max(p), Math.max(m.min, m.initial(p))) : undefined, false)}
+              />
+            </label>
+            <NumberField
+              label={m.label}
+              unit={m.unit}
+              value={value ?? m.initial(p)}
+              min={m.min}
+              max={m.max(p)}
+              step={m.step ?? 1}
+              integer={m.integer}
+              disabled={!on}
+              testId={`pattern-input-${m.field}`}
+              onChange={(v) => set(m.field, v, true)}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -218,8 +297,10 @@ export function EnemyPatternEditor() {
 
   if (!enemy) {
     return (
-      <section className="panel" data-testid="pattern-editor">
-        <div className="panel-header">Attack Patterns</div>
+      <section className="panel" data-testid="pattern-editor" aria-labelledby="pattern-editor-title">
+        <div className="panel-header">
+          <h3 id="pattern-editor-title">Attack Patterns</h3>
+        </div>
         <p className="p-3 text-xs text-slate-400">This project has no enemy. Add one in the Balance Sim or load a preset.</p>
       </section>
     );
@@ -234,9 +315,9 @@ export function EnemyPatternEditor() {
   };
 
   return (
-    <section className="panel min-h-0 flex-1" data-testid="pattern-editor">
+    <section className="panel min-h-[280px] flex-1" data-testid="pattern-editor" aria-labelledby="pattern-editor-title">
       <div className="panel-header justify-between">
-        <span>Attack Patterns · {patterns.length}</span>
+        <h3 id="pattern-editor-title">Attack Patterns · {patterns.length}</h3>
         <button type="button" className="btn btn-ghost h-6 px-1.5 normal-case" data-testid="btn-add-pattern" title="Add an attack pattern" onClick={add}>
           <Plus size={13} /> Add
         </button>
@@ -261,7 +342,7 @@ export function EnemyPatternEditor() {
                         {liveId === p.id && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" title="Running in the duel" />}
                         <span className="truncate text-xs font-medium text-slate-100">{p.name}</span>
                       </div>
-                      <div className="num truncate text-[10px] text-forge-400">{patternSummary(p)}</div>
+                      <div className="num truncate text-[11px] text-forge-400">{patternSummary(p)}</div>
                     </button>
                     <div className="flex shrink-0 items-center opacity-70 group-hover:opacity-100">
                       <button type="button" className="btn btn-ghost btn-icon h-6 w-6" title="Move up" data-testid={`btn-pattern-up-${p.id}`} disabled={i === 0} onClick={() => st().reorderEnemyPattern(enemy.id, i, i - 1)}>
@@ -310,7 +391,7 @@ export function EnemyPatternEditor() {
           <div className="flex flex-col gap-3 border-t border-forge-700 pt-3" data-testid="pattern-detail" data-pattern-id={selected.id}>
             <div className="flex items-center justify-between">
               <span className="section-title">Frames · {selected.name}</span>
-              <span className="num text-[10px] text-forge-400">{(selected.totalFrames / 60).toFixed(2)} s</span>
+              <span className="num text-[11px] text-forge-400">{(selected.totalFrames / 60).toFixed(2)} s</span>
             </div>
             <PatternTimeline pattern={selected} enemyId={enemy.id} live />
             <PatternInspector enemyId={enemy.id} p={selected} />
@@ -331,7 +412,7 @@ function FallbackPreview({ enemyId, onCreated }: { enemyId: string; onCreated: (
         No authored patterns: the duel uses a fallback swing derived from the attack cadence ({enemy.attackCadenceSec}s) and damage ({enemy.attackDamage}).
       </p>
       <div className="text-xs text-slate-200">
-        {fb.name} <span className="num text-[10px] text-forge-400">· {patternSummary(fb)}</span>
+        {fb.name} <span className="num text-[11px] text-forge-400">· {patternSummary(fb)}</span>
       </div>
       <PatternTimeline pattern={fb} />
       <button

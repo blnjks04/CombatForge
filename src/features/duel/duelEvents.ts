@@ -16,7 +16,7 @@
  * Events are only published by the live loop (not by unit tests or headless simulations), and
  * never while the duel is paused. Listener errors are caught so one listener cannot break the loop.
  */
-import type { Vec3 } from '../../types/combat';
+import type { FeedbackCueType, HitReactionType, Vec3 } from '../../types/combat';
 
 export type DuelEventType =
   /** A fighter's attack reached its first active frame (player move or enemy pattern). */
@@ -42,7 +42,29 @@ export type DuelEventType =
   /** The enemy was defeated. */
   | 'ko'
   /** The player died. */
-  | 'death';
+  | 'death'
+  /** v3: a strike was guarded (actor 'enemy' = the player blocked; on the enemy's training guard, actor 'enemy' too, sourceId = move id). */
+  | 'blocked'
+  /** v3: the player's guard broke (stamina ran out). */
+  | 'guard_break'
+  /** v3: an authored hit reaction started on the enemy (`reaction` = type). */
+  | 'reaction'
+  /** v3: a charged move was released (intensity = charge ratio). */
+  | 'charge'
+  /** v3: a v3 feedback cue of the player's move fired (`cue` carries its parameters). */
+  | 'cue';
+
+/** Parameters of a fired v3 cue (raw authored values; listeners scale them by FeelOptions). */
+export interface DuelCuePayload {
+  id: string;
+  type: FeedbackCueType;
+  intensity: number;
+  durationFrames?: number;
+  timeScale?: number;
+  fovDeg?: number;
+  color?: string;
+  pitch?: number;
+}
 
 export interface DuelEvent {
   type: DuelEventType;
@@ -59,6 +81,12 @@ export interface DuelEvent {
   unguardable?: boolean;
   /** Damage dealt by `hit` / `player_hurt`. */
   damage?: number;
+  /** v3 `reaction` events. */
+  reaction?: HitReactionType;
+  /** v3 `cue` events. */
+  cue?: DuelCuePayload;
+  /** 1 : N (only with more than one enemy): index of the enemy involved (E1 = 0). */
+  enemy?: number;
 }
 
 export type DuelEventListener = (event: DuelEvent) => void;

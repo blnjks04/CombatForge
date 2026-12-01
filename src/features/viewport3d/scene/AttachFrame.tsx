@@ -2,8 +2,9 @@ import { type ReactNode, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { type Group, Matrix4 } from 'three';
 import type { MoveData } from '../../../types/combat';
-import { selectActiveMove, useCombatStore } from '../../../store/useCombatStore';
+import { poseFrameAt } from '../animTime';
 import { type AttachResolution, resolveAttach } from '../attachTargets';
+import { getDisplayFeel } from '../displayFeel';
 import { boneAttachMatrix } from '../gizmoMath';
 import { useModelStore } from '../modelStore';
 import { IDLE_POSE, type Pose, computePose } from '../pose';
@@ -20,12 +21,12 @@ export function useAttachResolution(bone: string): AttachResolution {
 const poseCache: { move: MoveData | null | undefined; frame: number; pose: Pose } = { move: undefined, frame: -1, pose: IDLE_POSE };
 
 function currentProceduralPose(): Pose {
-  const s = useCombatStore.getState();
-  const move = selectActiveMove(s);
-  if (move !== poseCache.move || s.currentFrame !== poseCache.frame) {
+  const d = getDisplayFeel();
+  const move = d.move;
+  if (move !== poseCache.move || d.frame !== poseCache.frame) {
     poseCache.move = move;
-    poseCache.frame = s.currentFrame;
-    poseCache.pose = move ? computePose(move, s.currentFrame) : IDLE_POSE;
+    poseCache.frame = d.frame;
+    poseCache.pose = move ? computePose(move, poseFrameAt(move, d.frame)) : IDLE_POSE;
   }
   return poseCache.pose;
 }

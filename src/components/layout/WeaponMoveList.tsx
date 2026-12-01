@@ -4,6 +4,7 @@ import { computeMoveOutput, framesToSeconds } from '../../lib/combatMath';
 import { notify } from '../../lib/notify';
 import type { WeaponCategory } from '../../types/combat';
 import { NumberField } from '../ui/NumberField';
+import { plural } from '../ui/format';
 import { useActiveEnemy, useActiveWeapon, useCombatStore } from '../../store/useCombatStore';
 
 /** Studio left column: weapon list, weapon properties, move list and target enemy. */
@@ -20,15 +21,16 @@ export function WeaponMoveList() {
   const selectEnemy = useCombatStore((st) => st.selectEnemy);
 
   return (
-    <aside className="panel h-full" data-testid="weapon-move-list">
+    <aside className="panel h-full" data-testid="weapon-move-list" aria-labelledby="weapon-move-list-title">
       <div className="panel-header">
-        <Sword className="h-3.5 w-3.5" /> Weapons
+        <Sword className="h-3.5 w-3.5" aria-hidden="true" />
+        <h3 id="weapon-move-list-title">Weapons</h3>
         <div className="ml-auto flex gap-1">
-          <button className="btn btn-ghost btn-icon h-6" title="무기 추가" aria-label="Add weapon" data-testid="btn-add-weapon" onClick={() => s().addWeapon()}>
+          <button className="btn btn-ghost btn-icon h-6 w-6" title="무기 추가" aria-label="Add weapon" data-testid="btn-add-weapon" onClick={() => s().addWeapon()}>
             <Plus className="h-3.5 w-3.5" />
           </button>
           <button
-            className="btn btn-ghost btn-icon h-6"
+            className="btn btn-ghost btn-icon h-6 w-6"
             title="무기 복제"
             aria-label="Duplicate weapon"
             disabled={!weapon}
@@ -37,7 +39,7 @@ export function WeaponMoveList() {
             <Copy className="h-3.5 w-3.5" />
           </button>
           <button
-            className="btn btn-ghost btn-icon h-6 hover:text-red-300"
+            className="btn btn-ghost btn-icon h-6 w-6 hover:text-red-300"
             title="무기 삭제"
             aria-label="Delete weapon"
             disabled={!weapon || weapons.length <= 1}
@@ -51,19 +53,20 @@ export function WeaponMoveList() {
       </div>
 
       <div className="panel-body">
-        <ul className="flex flex-col gap-0.5 p-1.5">
+        <ul className="flex flex-col gap-0.5 p-1.5" aria-label="Weapons">
           {weapons.map((w) => (
             <li key={w.id}>
               <button
                 data-testid={`weapon-item-${w.id}`}
                 onClick={() => selectWeapon(w.id)}
+                aria-current={w.id === weapon?.id ? 'true' : undefined}
                 className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-colors ${
                   w.id === weapon?.id ? 'bg-forge-700 text-slate-100' : 'text-slate-300 hover:bg-forge-800'
                 }`}
               >
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: w.color }} />
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: w.color }} aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-xs font-semibold">{w.name}</span>
-                <span className="text-[10px] text-forge-300">{w.moves.length} moves</span>
+                <span className="text-[11px] text-forge-300">{plural(w.moves.length, 'move')}</span>
               </button>
             </li>
           ))}
@@ -71,7 +74,7 @@ export function WeaponMoveList() {
 
         {weapon && (
           <div className="space-y-2 border-t border-forge-700 px-3 py-2.5">
-            <div className="section-title">Weapon Properties</div>
+            <h4 className="section-title">Weapon Properties</h4>
             <input
               className="input"
               value={weapon.name}
@@ -110,7 +113,7 @@ export function WeaponMoveList() {
               slider
               onChange={(v) => s().updateWeapon(weapon.id, { bladeLength: v }, { coalesceKey: `weapon-blade-${weapon.id}` })}
             />
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+            <label className="flex min-h-6 cursor-pointer items-center gap-2 text-xs text-slate-300">
               <input
                 type="checkbox"
                 checked={weapon.dualWield}
@@ -125,14 +128,14 @@ export function WeaponMoveList() {
         {weapon && (
           <div className="border-t border-forge-700">
             <div className="flex items-center gap-2 px-3 pt-2.5 pb-1">
-              <div className="section-title">Moves</div>
+              <h4 className="section-title">Moves</h4>
               <div className="ml-auto flex gap-1">
                 <button className="btn h-6 px-2" title="모션 추가" data-testid="btn-add-move" onClick={() => s().addMove(weapon.id)}>
                   <Plus className="h-3 w-3" /> Add
                 </button>
               </div>
             </div>
-            <ul className="flex flex-col gap-0.5 px-1.5 pb-2">
+            <ul className="flex flex-col gap-0.5 px-1.5 pb-2" aria-label="Moves">
               {weapon.moves.map((m, idx) => {
                 const out = computeMoveOutput(m, { enemy, player });
                 const active = m.id === activeMoveId;
@@ -141,26 +144,27 @@ export function WeaponMoveList() {
                     <button
                       data-testid={`move-item-${m.id}`}
                       onClick={() => selectMove(m.id)}
+                      aria-current={active ? 'true' : undefined}
                       className={`flex w-full flex-col rounded border px-2 py-1.5 text-left transition-colors ${
                         active
                           ? 'border-ember-500/60 bg-ember-500/10 text-slate-100'
                           : 'border-transparent text-slate-300 hover:bg-forge-800'
                       }`}
                     >
-                      <span className="truncate pr-20 text-xs font-semibold">{m.name}</span>
-                      <span className="num flex gap-2 text-[10px] text-forge-300">
-                        <span>{MOTION_TYPE_LABELS[m.motionType]}</span>
-                        <span>
+                      <span className="truncate pr-24 text-xs font-semibold">{m.name}</span>
+                      <span className="num flex flex-wrap gap-x-2 text-[11px] text-forge-300">
+                        <span className="whitespace-nowrap">{MOTION_TYPE_LABELS[m.motionType]}</span>
+                        <span className="whitespace-nowrap">
                           {m.totalFrames}f · {framesToSeconds(m.totalFrames, m.fps).toFixed(2)}s
                         </span>
-                        <span>{Math.round(out.damage)} dmg</span>
+                        <span className="whitespace-nowrap">{Math.round(out.damage)} dmg</span>
                       </span>
                     </button>
                     <div
-                      className={`absolute top-1 right-1 flex gap-0.5 ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} transition-opacity`}
+                      className={`absolute top-0.5 right-1 flex gap-0.5 ${active ? 'opacity-100' : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'} transition-opacity`}
                     >
                       <button
-                        className="btn btn-ghost btn-icon h-5 w-5"
+                        className="btn btn-ghost btn-icon h-6 w-6"
                         title="위로"
                         aria-label="Move up"
                         disabled={idx === 0}
@@ -169,7 +173,7 @@ export function WeaponMoveList() {
                         <ArrowUp className="h-3 w-3" />
                       </button>
                       <button
-                        className="btn btn-ghost btn-icon h-5 w-5"
+                        className="btn btn-ghost btn-icon h-6 w-6"
                         title="아래로"
                         aria-label="Move down"
                         disabled={idx === weapon.moves.length - 1}
@@ -178,7 +182,7 @@ export function WeaponMoveList() {
                         <ArrowDown className="h-3 w-3" />
                       </button>
                       <button
-                        className="btn btn-ghost btn-icon h-5 w-5"
+                        className="btn btn-ghost btn-icon h-6 w-6"
                         title="모션 복제"
                         aria-label="Duplicate move"
                         data-testid={`btn-duplicate-move-${m.id}`}
@@ -187,7 +191,7 @@ export function WeaponMoveList() {
                         <Copy className="h-3 w-3" />
                       </button>
                       <button
-                        className="btn btn-ghost btn-icon h-5 w-5 hover:text-red-300"
+                        className="btn btn-ghost btn-icon h-6 w-6 hover:text-red-300"
                         title="모션 삭제"
                         aria-label="Delete move"
                         data-testid={`btn-delete-move-${m.id}`}
@@ -210,9 +214,9 @@ export function WeaponMoveList() {
       </div>
 
       <div className="shrink-0 space-y-1.5 border-t border-forge-700 px-3 py-2.5">
-        <div className="section-title flex items-center gap-1.5">
-          <Shield className="h-3 w-3" /> Target Enemy
-        </div>
+        <h4 className="section-title flex items-center gap-1.5">
+          <Shield className="h-3 w-3" aria-hidden="true" /> Target Enemy
+        </h4>
         <select
           className="input"
           value={enemy?.id ?? ''}
@@ -227,7 +231,7 @@ export function WeaponMoveList() {
           ))}
         </select>
         {enemy && (
-          <div className="num grid grid-cols-3 gap-1 text-[10px] text-forge-300">
+          <div className="num grid grid-cols-3 gap-1 text-[11px] text-forge-300">
             <span>HP {enemy.maxHp}</span>
             <span>Poise {enemy.maxPoise}</span>
             <span>DEF {enemy.defense}</span>

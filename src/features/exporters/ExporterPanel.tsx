@@ -75,16 +75,19 @@ export function ExporterPanel({ errorCount }: { errorCount: number }) {
   };
 
   return (
-    <section className="panel h-full" data-testid="exporter-panel">
-      <div className="panel-header">
+    <section className="panel h-full" data-testid="exporter-panel" aria-labelledby="exporter-title">
+      {/* wraps onto a second row instead of overflowing below ~1100px */}
+      <div className="panel-header h-auto min-h-9 flex-wrap gap-y-1 py-1">
         <PackageOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className="hidden whitespace-nowrap xl:inline">Engine Export</span>
+        <h3 id="exporter-title" className="sr-only whitespace-nowrap xl:not-sr-only">
+          Engine Export
+        </h3>
         <div className="ml-1 flex shrink-0 items-center gap-0.5 rounded-md border border-forge-700 bg-forge-950 p-0.5 normal-case tracking-normal xl:ml-3">
           {EXPORT_TARGETS.map((t) => (
             <button
               key={t.id}
               className={`h-6 rounded px-2.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                target === t.id ? 'bg-ember-600 text-white' : 'text-slate-300 hover:bg-forge-800 hover:text-slate-100'
+                target === t.id ? 'seg-active' : 'text-slate-300 hover:bg-forge-800 hover:text-slate-100'
               }`}
               aria-pressed={target === t.id}
               onClick={() => setTarget(t.id)}
@@ -143,8 +146,8 @@ export function ExporterPanel({ errorCount }: { errorCount: number }) {
         {/* file list + guide */}
         <div className="flex w-72 shrink-0 flex-col border-r border-forge-700">
           <div className="flex items-center justify-between px-3 pt-2 pb-1">
-            <span className="section-title">Files</span>
-            <span className="text-[10px] text-forge-300">{files.length}</span>
+            <h4 className="section-title">Files</h4>
+            <span className="text-[11px] text-forge-300">{files.length}</span>
           </div>
           <ul className="min-h-0 flex-1 overflow-auto px-1.5 pb-2" role="tablist" aria-label="Export files">
             {files.map((f, i) => (
@@ -165,9 +168,9 @@ export function ExporterPanel({ errorCount }: { errorCount: number }) {
                     <span className="min-w-0 flex-1 truncate font-mono text-[11px]" title={f.filename}>
                       {downloadName(f)}
                     </span>
-                    <span className={`rounded px-1 py-px font-mono text-[9px] font-semibold uppercase ${LANG_BADGE[f.language]}`}>{f.language}</span>
+                    <span className={`rounded px-1 py-px font-mono text-[11px] font-semibold uppercase ${LANG_BADGE[f.language]}`}>{f.language}</span>
                   </span>
-                  <span className="line-clamp-2 pl-5 text-[10px] leading-tight text-forge-300">
+                  <span className="line-clamp-2 pl-5 text-[11px] leading-tight text-forge-300">
                     {folderOf(f) && <span className="font-mono text-forge-400">{folderOf(f)} · </span>}
                     {f.description}
                   </span>
@@ -188,7 +191,7 @@ export function ExporterPanel({ errorCount }: { errorCount: number }) {
             {guideOpen && (
               <div className="max-h-72 overflow-auto px-3 pb-3 text-[11px] leading-snug [overflow-wrap:anywhere] text-slate-300">
                 <div className="font-semibold text-slate-100">{guide.title}</div>
-                <div className="mt-0.5 font-mono text-[10px] text-forge-300">{guide.axes}</div>
+                <div className="mt-0.5 font-mono text-[11px] text-forge-300">{guide.axes}</div>
                 <ol className="mt-1.5 list-decimal space-y-1 pl-4">
                   {guide.steps.map((s) => (
                     <li key={s}>{s}</li>
@@ -205,9 +208,9 @@ export function ExporterPanel({ errorCount }: { errorCount: number }) {
             <>
               <div className="flex h-8 shrink-0 items-center gap-2 border-b border-forge-700 px-3 text-xs">
                 <span className="font-mono font-semibold text-slate-100">{file.filename}</span>
-                <span className={`rounded px-1.5 py-px font-mono text-[10px] font-semibold uppercase ${LANG_BADGE[file.language]}`}>{file.language}</span>
+                <span className={`rounded px-1.5 py-px font-mono text-[11px] font-semibold uppercase ${LANG_BADGE[file.language]}`}>{file.language}</span>
                 <span className="min-w-0 flex-1 truncate text-forge-300">{file.description}</span>
-                <span className="num shrink-0 text-[10px] text-forge-400">
+                <span className="num shrink-0 text-[11px] text-forge-400">
                   {lineCount(file.content)}줄 · {(new Blob([file.content]).size / 1024).toFixed(1)} KB
                 </span>
               </div>

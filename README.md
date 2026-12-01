@@ -1,22 +1,47 @@
 # CombatForge 3D
 
-3D 액션 게임의 **전투 설계 도구**입니다. 모션의 프레임 윈도우(선딜·판정·후딜·캔슬·슈퍼아머·무적)와
-히트박스를 3D로 편집하고(직접 불러온 **GLB 캐릭터**의 본/소켓에 붙일 수 있음), **루트 모션**과 **피드백 큐**(카메라 셰이크·효과음·VFX)로
-타격감을 설계하고, 콤보 그래프를 짜고, 적 프로필을 상대로 밸런스를 시뮬레이션하고, **Duel Arena**에서 적의 공격 패턴을 상대로
-직접(또는 봇으로) 패리·회피를 시험한 뒤 **Unreal Engine 5 / Unity / Godot 4** 에서 바로 쓸 수 있는 데이터로 내보냅니다.
-UE5 대상에는 몽타주 노티파이를 자동 배치하는 **에디터 Python 스크립트**와 **GAS C++** 런타임이 포함됩니다.
+혼자 액션 게임을 만드는 개발자가 **근접 전투의 손맛(타격감)을 빠르게 맞추고 직접 느껴 보는** 3D 전투 설계 도구입니다.
+모션의 프레임 윈도우(선딜·판정·후딜·캔슬·슈퍼아머·무적)와 히트박스를 3D로 편집하고(직접 불러온 **GLB 캐릭터**의 본/소켓에 붙일 수 있음),
+**히트스톱**(공격자/피격자 분리, 정지/슬로, 흔들림), **피격 리액션**(경직·스태거·띄우기·다운, 넉백), **조건부 캔슬**(적중/가드/헛침 시),
+**피드백 큐**(카메라 셰이크·효과음·VFX·히트 플래시·화면 플래시·FOV 킥·진동·슬로 모션)를 저작한 뒤, Studio에서 히트스톱이 실제로 걸리는
+재생으로 확인하고, 프레임 유불리·히트 확인 창·실제 시간 배지와 **Feel Lab** 체크리스트로 숫자를 점검하고, **Duel Arena**에서
+1~3명의 적을 상대로 직접(또는 봇으로) 싸워 봅니다. 콤보 그래프, 밸런스 시뮬레이션, **Unreal Engine 5 / Unity / Godot 4** 내보내기
+(UE5는 몽타주 노티파이를 배치하는 **에디터 Python 스크립트**와 **GAS C++** 포함)도 함께 제공합니다.
 
 브라우저에서만 동작하는 로컬 웹 앱입니다 (서버·계정 없음). 프로젝트는 브라우저 `localStorage`에 자동 저장되고,
-`.combatforge.json` 파일로 저장/불러오기 할 수 있습니다. 예전(스키마 v1) 파일은 불러올 때 **자동으로 v2로 마이그레이션**됩니다.
+`.combatforge.json` 파일로 저장/불러오기 할 수 있습니다. 예전(스키마 v1 / v2) 파일은 불러올 때 **자동으로 v3로 마이그레이션**됩니다.
 
+- [5분 만에 첫 타격감 튜닝](#5분-만에-첫-타격감-튜닝)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Install & Run](#install--run)
 - [Project Structure](#project-structure)
-- [Data Model](#data-model) · [Schema v2 & migration](#schema-v2--자동-마이그레이션)
+- [Data Model](#data-model) · [Schema v3 & migration](#schema-v3--자동-마이그레이션)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
+- [Hit-feel Formulas](#hit-feel-formulas) · [Balance Sim Formulas](#balance-sim-formulas) · [Duel Arena rules](#duel-arena-rules)
 - [Engine Export: UE5](#unreal-engine-5-datatable-import-guide) ([Python + GAS pipeline](#ue5-editor-python--gas-pipeline)) · [Unity](#unity-scriptableobject-import-guide) · [Godot 4](#godot-4-import-guide)
-- [Balance Sim Formulas](#balance-sim-formulas) · [Duel Arena rules](#duel-arena-rules)
+- [Known Limitations](#known-limitations)
+
+---
+
+## 5분 만에 첫 타격감 튜닝
+
+1. **출발점 고르기**: 툴바의 프리셋에서 **Feel Showcase** 를 불러오거나(모든 v3 기능이 들어 있는 예제 무기), 지금 모션의
+   인스펙터 **Feel recipe** 에서 의도(Light tap / Medium hit / Heavy hit / Launcher / Knockdown finisher / Multi-hit)와 강도를 골라
+   **Apply** 합니다. 레시피는 히트스톱·리액션·적중/가드/헛침 큐만 바꾸고 프레임·히트박스·피해·링크는 건드리지 않으며, `Ctrl+Z` 한 번으로 되돌아갑니다.
+   처음 실행하면 인스펙터에 같은 선택지를 담은 안내(feel hint)가 뜹니다.
+2. **히트스톱 재생으로 보기**: 타임라인 위 줄의 **Hitstop on** 을 켠 채 `Space` 로 재생합니다. 맞는 순간 재생 헤드가 멈추고(또는 느려지고)
+   `HITSTOP` 칩이 뜨며, 뷰포트의 더미가 정지 → 경직 → 넉백 순서로 반응합니다. 옆의 실제 시간 표시(예: `62f + 9f stop = 1.18s`)가 히트스톱을 포함한 길이입니다.
+   끄면 순수 프레임 데이터 재생(1틱 = 1프레임)입니다.
+3. **배지 읽기**: 인스펙터 상단 배지에서 **On hit / On block**(프레임 유불리), **Hit confirm**(적중을 보고 다음 입력까지의 창이
+   사람 반응 속도 13f 이상이면 OK, 미만이면 TIGHT), **Real time**(히트스톱·슬로 모션 포함), **30fps risk** 를 확인합니다.
+   배지 옆 접촉 표시는 이 값이 뷰포트의 실제 3D 판정인지 예측인지 알려 줍니다.
+4. **고치기**: Hitstop(공격자/피격자 프레임, freeze/slow, 흔들림) · Hit reaction(경직/가드 경직 프레임, 넉백) 섹션의 숫자나
+   선딜·판정·후딜 `−`/`+` 버튼(리플 편집, Shift = ±5f)을 바꾸고 다시 재생합니다. 모든 편집은 Undo 1단계입니다.
+5. **Duel에서 확인**: **Duel Arena** 탭에서 Start 후 `J`/`K` 로 직접 쳐 보거나 Autoplay 를 켭니다. 리액션·히트스톱·캔슬 조건이
+   그대로 적용되며, 전투 중 데이터를 고치면 *Hot apply* 로 리셋 없이 반영할 수 있습니다.
+6. **Lab 체크리스트**: 툴바의 플라스크 버튼으로 **Feel Lab** 을 열고 *Checklist* 탭에서 남은 문제(강공격 히트스톱 0, 헛스윙에도 타격음,
+   적중 시 불리, 히트 확인 창 부족 등)를 확인합니다. 항목의 버튼으로 해당 필드로 바로 이동하거나 고칠 수 있습니다.
 
 ---
 
@@ -39,7 +64,8 @@ UE5 대상에는 몽타주 노티파이를 자동 배치하는 **에디터 Pytho
   모델은 바닥(y=0)·원점에 맞춰 크기가 정규화되고, 상태 배지에 본·클립 수가 표시됩니다. 사람 아이콘 버튼은
   내장 **샘플 리그**(5본 스킨드 메시 + `Slash` / `Idle` 클립, `hand_r` 본)를 같은 경로로 불러옵니다.
 - **리그 모드**: 불러온 리그 ↔ 절차적 마네킹 전환(모델은 유지), **클립 선택**(시간 = 프레임 / 60으로 타임라인과 동기화),
-  **Fit move to clip**(모션 총 프레임을 클립 길이에 맞춤, Undo 1단계), 언로드. 모델은 런타임 전용이며 프로젝트에 저장되지 않습니다.
+  **Fit move to clip**(모션 총 프레임을 클립 길이에 맞춤, Undo 1단계), 언로드. 모델 파일은 프로젝트에 저장되지 않으며,
+  마지막으로 불러온 파일만 브라우저 IndexedDB에 캐시되어 다음 실행 때 자동으로 다시 열립니다(Phase 4). 모션마다 *Clip binding* 으로 쓸 클립을 고를 수 있습니다.
 - **본 / 소켓 부착**: 히트박스 인스펙터의 *Attach bone* 에서 `root`(캐릭터 루트 공간, 루트 모션을 따라감) 또는 GLB 본을 고르면
   위치·회전이 그 본 기준이 됩니다. 마네킹에도 절차적 소켓(`hand_r/l`, `weapon_r/l`, `lowerarm_r/l`, `foot_r/l`)이 있습니다.
   현재 리그에 없는 본은 값은 유지한 채 root 기준으로 표시됩니다.
@@ -58,11 +84,56 @@ UE5 대상에는 몽타주 노티파이를 자동 배치하는 **에디터 Pytho
   인스펙터의 ▶ 버튼으로 큐를 미리 들어/볼 수 있고, 툴바 진동 버튼으로 카메라 셰이크를 끌 수 있습니다.
 - UE Montage 경로(`/Game/...`)를 모션마다 지정할 수 있습니다(비우면 내보내기에서 `AM_<행 이름>` 자동 생성).
 
+#### 히트스톱 재생 · 타격감 저작 (Phase 4)
+- **히트스톱 재생**: 재생은 실제 60Hz 틱으로 진행되며, 접촉 순간 공격자는 히트스톱 동안 멈추거나(freeze) 느려지고(slow),
+  피격자(더미)는 자기 히트스톱 → 경직(hitstun / 가드 시 blockstun) → 넉백·띄우기·다운 순서로 반응합니다. `slow_mo` 큐는 전체를 느리게 합니다.
+  타임라인 위 줄: **Hitstop on/off**(끄면 순수 프레임 재생), 상태 칩(`HITSTOP` / `HITSTOP · SLOW` / `SLOW-MO ×0.30`), 실제 시간 표시(`62f + 9f stop + 12f slow = 1.38s`),
+  **Preview 60 / 30 / 20 fps** 와 프레임 드랍 %, 진동 표시. 스크럽(눈금자·프레임 스텝)은 히트스톱 없이 모션 프레임 단위입니다.
+- **새 피드백 큐**: `hit_flash`(피격자 번쩍임, 색), `screen_flash`(화면 플래시), `fov_kick`(FOV 순간 변화, °), `rumble`(게임패드 진동 + 화면 표시),
+  `slow_mo`(전체 시간 배율). 모든 큐는 **트리거**(frame / on_hit / on_block / on_whiff), **지연**(접촉 기준 프레임), 히트박스 필터를 가질 수 있습니다.
+  적중·가드·헛침 큐는 타임라인에 접촉 프레임 기준 ▼ ■ ○ 마커로 그려지고, 끌면 지연이 바뀝니다.
+- **타임라인 트랙**: Move Cancel / Jump Cancel 윈도우(캔슬 윈도우에는 조건 배지 `HIT` / `BLK` / `WHF`), **Anim Speed**(구간별 재생 속도),
+  **Hurtbox Win.**(저자세 등 허트박스 축소 구간), 차지·추적·워프 마커, 무기 끝 속도 그래프, A/B 스냅샷 고스트 윤곽.
+- **리플 편집**: 윈도우·히트박스·구간 끝을 `Alt`+드래그하면 뒤쪽 데이터가 함께 밀리고 당겨집니다. 하단 선택 줄과 인스펙터의
+  Startup / Active / Recovery `−`/`+` 버튼은 페이즈 길이를 1f(`Shift` = 5f)씩 리플로 바꿉니다.
+- **총 프레임 편집은 데이터를 잃지 않습니다**: 입력·슬라이더 한 번의 편집 동안 항상 편집 시작 시점의 모션에서 다시 계산하므로
+  62 → 8 → 80 처럼 줄였다 늘려도 윈도우·히트박스·구간이 복원됩니다. Enter / 포커스 이탈 / 손을 뗄 때 확정(Undo 1단계), `Esc` 는 원래 값으로.
+- **인스펙터 v3 섹션**: Hitstop(공격자 / 피격자 프레임, freeze / slow, 슬로 배율, 피격자·공격자 흔들림, *legacy* 로 되돌리기),
+  Hit reaction(none / flinch / stagger / launch / knockdown, 경직·가드 경직, 넉백 거리·프레임·이징, 띄우기 높이, 가드 스태미나 피해),
+  Input(모션별 입력 버퍼, 차지), Targeting(회전 속도, 추적 끝 프레임, 모션 워프), Hurtbox windows, Anim speed, Clip binding,
+  Hurtboxes(플레이어 몸 / 선택한 적, 약점 배율), 프레임 윈도우의 캔슬 조건.
+- **요약 배지**: On hit / On block 유불리, Hit confirm(OK / TIGHT), Real time(히트스톱·슬로 포함 틱), 30fps risk, 입력 버퍼,
+  그리고 접촉 기준(뷰포트 3D 판정 또는 예측). 공식은 [Hit-feel Formulas](#hit-feel-formulas).
+- **Feel recipe**: Light tap · Medium hit · Heavy hit · Launcher · Knockdown finisher · Multi-hit 중 하나를 강도 50~150%로 적용합니다.
+  히트스톱·리액션(적중 시 유리하도록 경직을 맞춤)과 적중/가드/헛침 큐를 한 번에 쓰고(Undo 1단계), 미리보기로 바뀔 내용을 보여 줍니다.
+  레시피가 만든 큐만 다음 적용 때 교체되고, 직접 만든 큐는 남습니다(프레임 트리거 타격 큐는 on_hit 으로 바뀜).
+- **뷰포트**: 더미 반응(정지 흔들림, 경직 포즈, 넉백, 띄우기, 다운, Lab 가드 더미의 가드 자세 + 가드 경직, 히트 플래시), 공격자 흔들림,
+  FOV 킥, 화면 플래시, 허트박스 표시(Lab · Display)와 기즈모 편집, 약점 배율 팝업, Lab 더미 거리·좌우 위치, 추적·워프 적용,
+  30 / 20fps에서 놓치는 판정 경고, 첫 반응 프레임 + 입력 지연 HUD.
+
+### Feel Lab (툴바 플라스크 버튼, Phase 4)
+오른쪽 서랍. `Esc` 로 닫습니다. 설정은 브라우저에 저장되며 프로젝트 파일에는 들어가지 않습니다(Feel 배율 제외).
+- **Conditions**: 미리보기 fps(60 / 30 / 20), 프레임 드랍 %, 입력 지연(프레임), 스윕 판정, 히트스톱 재생, 사람 반응 속도(히트 확인 기준, 기본 13f).
+- **Dummy**: Studio 더미 거리·좌우 위치, 행동(idle / **guard**: 접촉이 가드로 처리되어 blockstun·on_block 조건을 시험).
+- **Duel**: 적 수(1~3), 수동 적, 무한 HP, Hot apply.
+- **Display**: 허트박스, 무기 끝 속도 그래프, A/B 고스트.
+- **Feel**: 프로젝트 전체 피드백 배율(흔들림·플래시·히트스톱·진동·슬로 모션, Undo 가능)과 **Comfort** 프리셋(흔들림 0.35, 플래시 0.25, 슬로 모션 0).
+- **A/B**: 현재 모션 스냅샷 저장·이름 변경·삭제, 비교(타임라인 고스트 + 바뀐 숫자 표), A ⇄ B 교체(Undo 1단계).
+- **Batch**: 무기·모션 타입·이름으로 모션을 골라 선딜/판정/후딜·히트스톱·피해·스태미나·입력 버퍼·경직을 delta / set / % 로 바꾸거나
+  레시피를 일괄 적용. 미리보기 후 **한 번의 Undo 단계**로 적용합니다.
+- **Checklist**: 현재 모션의 손맛 문제 13가지 규칙(강공격 히트스톱 0, 프레임 트리거 타격 큐, 피드백 큐 없음, 접촉 전 캔슬, 후딜 캔슬 불가,
+  30fps에서 너무 짧은 판정, 히트 확인 창 부족, 적중 시 불리, 리액션 없음, 긴 선딜에 예비 동작 없음, 약공격에 긴 히트스톱,
+  모든 공격이 같은 히트스톱, 첫 3f 안에 반응 없음)과 바로 고치기 / 이동 버튼.
+
 ### Combo Graph 탭
 - 활성 무기의 모션을 노드로, 콤보 링크를 입력(Light / Heavy / Dodge / Jump / Parry)별 색상의 엣지로 표시합니다.
 - 노드 핸들을 끌어 링크 생성(선택한 입력으로), 엣지 클릭으로 입력·캔슬 프레임 편집, Delete로 삭제.
 - 노드 더블클릭 → Studio에서 편집. Auto layout(루트에서 BFS 계층 배치), Fit, 미니맵.
 - **콤보 루트 편집기**: 이름 있는 연계(예: `Light 1-2-3`)를 만들고 단계 추가/정렬, 총 시간·피해·스태미나·누적 강인도와 단계별 표를 표시합니다.
+- (Phase 4) 링크 편집기에 **조건**(always / on_hit / on_block / on_whiff), **블렌드 프레임**(시각 전용), **방향 입력**이 추가되었고,
+  엣지에 조건과 링크 분류가 표시됩니다. 루트 패널은 단계마다 **TRUE**(진짜 콤보) / **GAP nf**(상대가 n틱 행동 가능) /
+  **MOVE**(회피·스텝처럼 판정이 없는 쪽이 있는 이동 링크) / **UNREACH**(조건상 불가) / **?**(리액션 미지정)를 보여 주고,
+  히트스톱을 포함한 실제 시간을 합산합니다.
 
 ### Balance Sim 탭
 - 무기 × 루트 × 적 조합으로 결정론적(프레임 단위) 결투를 10/20/30초 시뮬레이션합니다.
@@ -70,13 +141,24 @@ UE5 대상에는 몽타주 노티파이를 자동 배치하는 **에디터 Pytho
 - 차트: 전투 타임라인(누적 피해 / 적 HP / 강인도 / 스태미나), 무기 비교(DPS·TTK, 막대 클릭으로 무기 전환),
   스케일링(공격력 → DPS/TTK, 최대 스태미나 → 지속 DPS/고갈 시간), 모션 효율 표(정렬 가능).
 - 적 프로필·플레이어 스탯 편집, 스태미나 회복 규칙(Soulslike / Literal) 전환.
+- (Phase 4) **Count hitstop** 을 켜면 기존 DPS 옆에 **Real DPS**(히트스톱·슬로 모션을 실제 시간으로 계산), **Real TTK**, **Hitstop cost**
+  (= 1 − Real DPS / DPS)가 표시됩니다. 루트 단계 분류 칩(TRUE COMBO / GAP / MOVE / 적중 필요 / 헛침 전용)과 가장 긴 확정 콤보,
+  가드 비율, 차지 단계(0 / 50 / 100%), 히트스톱 프레임 → Real DPS·유불리·히트 확인 스케일링 차트, 모션 표의 유불리·Real·30fps 열,
+  공식 설명 팝오버(*Formulas*)가 추가되었습니다.
 
-### Duel Arena 탭 (Phase 3)
+### Duel Arena 탭 (Phase 3, Phase 4 확장)
 - 선택한 무기(플레이어)와 적이 3D 원형 아레나에서 실시간으로 싸웁니다. 고정 60 스텝/초 결정론적 엔진(같은 시드 + 같은 입력 = 같은 결과).
-- **조작**: `J`/좌클릭 약공격, `K`/우클릭 강공격, `Space` 회피, `F`/`Shift` 패리, `R` 리셋. 입력은 10프레임 버퍼에 남았다가
+- **조작**: `J`/좌클릭 약공격, `K`/우클릭 강공격, `Space` 회피, `F`/`Shift` 패리, `R` 리셋, (Phase 4) `L` 누르고 있기 가드, `I` 점프,
+  `W A S D` 이동·방향 입력, `Q` 다음 타깃, `J`/`K` 누르고 있기 차지, 표준 게임패드. 입력은 모션별 입력 버퍼(지정하지 않으면 10프레임)에 남았다가
   캔슬 윈도우나 콤보 링크(`nextCombos`) 시점에 전환됩니다. 무기에 회피·패리 모션이 없으면 내장 기본 동작을 씁니다.
 - **컨트롤 바**: Start / Pause / Resume(종료 후 Restart), Reset, 일시정지 중 1프레임 스텝, **Autoplay**(봇이 패리·회피·응징, Accuracy 슬라이더),
-  속도 0.25× ~ 4×, 시드. 전투 중 데이터를 고치면 "Data changed — reset to apply" 배지가 뜹니다.
+  속도 0.25× ~ 4×, 시드. 전투 중 데이터를 고치면 "Data changed — reset to apply" 배지가 뜨고, **Hot apply** 를 켜 두면
+  가능한 경우 리셋 없이 바로 반영됩니다("Hot applied @f…").
+- (Phase 4) **v3 데이터 반영**: 공격자 / 피격자 히트스톱(정지·슬로), 적의 피격 리액션(경직이 공격을 끊음 — 공격 중 flinch 는 강인도가 남아 있으면
+  버팀, stagger / launch / knockdown 은 항상 끊음), 넉백·띄우기·다운, 캔슬 조건, Move / Jump Cancel, 차지, 방향 링크, 추적·모션 워프,
+  허트박스(저자세 회피, 약점), **가드**(`player.guard`: 가드 경직, 스태미나 피해, 칩 데미지, 가드 브레이크), 적 패턴의 추적 종료·회전 속도·
+  히트스톱·플레이어 경직·넉백. **적 1~3명**(공격 토큰으로 한 번에 한 명만 공격, 모두 쓰러져야 종료), 훈련 옵션(수동 적, 무한 HP, 가드하는 적,
+  동시 공격), Lab 조건(입력 지연, fps·프레임 드랍, 스윕). HUD에 가드·피격 상태, 히트스톱, 차지 바, 적 목록, 콤보 카운터가 추가되었습니다.
 - **적 공격 패턴 편집기**(왼쪽): 패턴 추가/복제/삭제/순서, 텔레그래프·판정·후딜·패리 윈도우 프레임(드래그 가능한 패턴 타임라인 포함),
   피해·강인도, 모션, **Unguardable**(패리 불가, 회피만), **페이즈 임계값**(HP ≤ n% 일 때만 사용). 모든 편집은 Undo 가능.
   패턴이 없는 적은 공격 주기·피해에서 유도한 기본 패턴을 쓰며, *Make editable* 로 편집 가능한 패턴으로 만들 수 있습니다.
@@ -89,25 +171,34 @@ UE5 대상에는 몽타주 노티파이를 자동 배치하는 **에디터 Pytho
 - **Validator**: 프레임 범위 초과, 판정 윈도우 없음, 히트박스가 판정 밖, 끊어진 콤보 링크/루트, 중복 ID/링크,
   캔슬 프레임 범위, 음수 값, 스태미나 이상치, 그리고 Phase 3 데이터(루트 모션·큐 범위/값, UE 몽타주 경로 형식·중복, 적 패턴 불변식)를
   오류/경고/정보로 분류. 항목 클릭 시 해당 모션(또는 Duel Arena의 적)으로 이동합니다.
+- (Phase 4) **v3 규칙 17개**: 값 범위(`FEEL_VALUE_OUT_OF_RANGE`), 동작 밖 구간, Anim Speed 겹침, 없는 히트박스를 가리키는 큐,
+  충족 불가 조건, 접촉 전 적중 캔슬, 선딜 밖 차지 프레임, 추적/워프 순서, 적중 시 불리(`MINUS_ON_HIT`), 히트 확인 창 부족,
+  30fps에서 판정 누락, 헛스윙에도 타격 큐, 강공격 히트스톱 0, 가드 설정 범위, 허트박스 오류·배율 클램프, 적 패턴 판정 중 추적.
+  카테고리 필터가 있고, 항목을 누르면 해당 모션의 **그 필드**로 이동합니다. v3 필드를 쓰지 않는 프로젝트는 예전과 똑같은 결과를 받습니다.
 - **Engine Export**: UE5 / Unity / Godot 4 대상 파일을 미리보기(구문 강조)하고 복사, 개별 다운로드, 전체 다운로드.
   범위: 전체 무기 또는 활성 무기. 각 엔진의 임포트 가이드가 패널 하단에 표시됩니다.
   UE5 대상에는 기존 4개 파일 뒤에 `import_combatforge.py`(에디터 Python), `CombatNotifyStates.h/.cpp`, `GA_CombatMove.h/.cpp`(GAS)가 추가됩니다.
+  **v3 손맛 데이터(히트스톱 설정, 리액션, 조건, 새 큐 등)는 아직 내보내지 않습니다** ([Known Limitations](#known-limitations)).
 
 ### 공통
 - 모든 편집은 **Undo / Redo** (드래그·슬라이더·기즈모 연속 입력은 한 단계로 합쳐짐).
-- **스키마 v2 + 자동 마이그레이션**: v1 파일(또는 버전 필드 없는 파일)과 예전 `localStorage` 데이터는 불러올 때 v2로 변환되며,
-  파일을 열었을 때는 "스키마 v1 → v2 자동 마이그레이션" 안내 토스트가 뜹니다 ([자세히](#schema-v2--자동-마이그레이션)).
-- 프리셋: `Soulslike Sample`(대검·카타나·쌍단검 + 적 4종, 기본), 무기별 단독 프리셋.
+- **스키마 v3 + 자동 마이그레이션**: v1 / v2 파일(또는 버전 필드 없는 파일)과 예전 `localStorage` 데이터는 불러올 때 v3로 변환되며,
+  파일을 열었을 때는 "스키마 v2 → v3 자동 마이그레이션" 같은 안내 토스트가 뜹니다 ([자세히](#schema-v3--자동-마이그레이션)).
+  자동 저장 데이터를 읽을 수 없으면 원본을 백업하고 경고 토스트와 함께 샘플로 시작합니다.
+- 프리셋: `Soulslike Sample`(대검·카타나·쌍단검 + 적 4종, 기본), 무기별 단독 프리셋, **`Feel Showcase`**(Phase 4: 모든 v3 기능을 쓴
+  `Showcase Longsword` 1자루 + 전용 적 2종(Gate Knight, Hollow Brute) + 기본 적 4종. 진짜 콤보·의도된 GAP·가드 시 불리 등을 검증한 예제), `Blank Project`.
 - 저장·불러오기·프리셋·복사·다운로드 결과를 토스트로 알리고, 오류는 오류 토스트로 표시합니다.
 - 패널 단위 **에러 바운더리**: 한 패널이 오류로 멈춰도 앱 전체가 빈 화면이 되지 않습니다
   (오류 메시지, *Retry*, *Reset project to sample* 제공).
 - `?` 키 또는 툴바의 키보드 버튼으로 **단축키 도움말**을 엽니다.
+- (Phase 4) **접근성·작은 화면**: 메인 탭은 `tablist` / `tab` 역할(화살표·Home·End로 이동), 패널 제목, 이름 있는 버튼·입력란, 서랍·대화상자 포커스 관리.
+  1280px 미만에서는 툴바가 아이콘 위주로 줄고, Studio의 왼쪽 목록·인스펙터를 splitter 위 ‹ / › 버튼으로 숨길 수 있습니다. 최소 폭은 1024px 입니다.
 
 ---
 
 ## Screenshots
 
-모든 스크린샷은 1600×960, 기본 프리셋(`Soulslike Sample`)입니다. `node scripts/screenshots.cjs <url>` 로 다시 만들 수 있습니다 ([Install & Run](#install--run)).
+모든 스크린샷은 1600×960, 기본 프리셋(`Soulslike Sample`)입니다. 스크린샷은 Phase 3 시점 화면이라 Phase 4의 히트스톱 재생 줄·새 인스펙터 섹션·Feel Lab 은 아직 담겨 있지 않습니다. `node scripts/screenshots.cjs <url>` 로 다시 만들 수 있습니다 ([Install & Run](#install--run)).
 
 | Studio (Root Motion · Feedback Cues) | Studio (GLB 샘플 리그 + 기즈모) |
 |---|---|
@@ -154,8 +245,17 @@ npx vite preview --port 5306 --strictPort --bypass-lock   # 다른 터미널; Vi
 node scripts/screenshots.cjs http://localhost:5306          # [출력 폴더] [studio,duel,... 일부만]
 ```
 
-**테스트 현황** (Phase 3-2 기준): 단위 테스트 **652개 / 49 파일** (Vitest), E2E **29개** (Playwright: 기존 17 + Phase 3 12 —
-Duel Arena, 루트 모션·피드백 큐, UE5 Python/GAS 내보내기, GLB + 기즈모, v1 프로젝트 마이그레이션). E2E는 실행 중 `pageerror` / `console.error`가 하나라도 나오면 실패합니다.
+**테스트 현황** (Phase 4 기준): 단위 테스트 **1137개 + 1 skip(디버그 덤프) / 97 파일** (Vitest), E2E **53개** (Phase 3까지 29 + Phase 4 24) (Playwright)
+— E2E는 기존 흐름(Studio·타임라인·인스펙터·콤보·Balance Sim·내보내기·프로젝트 I/O, Phase 3 Duel / 루트 모션·큐 / UE5 / GLB)에 더해
+Phase 4의 히트스톱 재생, 레시피, Feel Lab, 총 프레임 편집, v2 → v3 마이그레이션·손상된 자동 저장, Real DPS·링크 분류, v3 Validator,
+1–3명 Duel, 접근성 스모크를 실제 브라우저에서 확인하며, 실행 중 `pageerror` / `console.error`가 하나라도 나오면 실패합니다.
+
+```bash
+npx vitest run src/lib                                  # 손맛 공용 라이브러리만 (feelTimeline, frameAdvantage, …)
+npx vitest run src/test/frameRules.crosscheck.test.ts   # 유불리 = 재생 타임라인 = Duel 교차 검증
+npx playwright test e2e/phase4-                         # Phase 4 E2E만 (파일 이름 필터)
+E2E_BASE_URL=http://localhost:5173 npx playwright test  # 이미 떠 있는 서버(예: dev 서버)를 대상으로 실행
+```
 
 ---
 
@@ -169,31 +269,40 @@ CombatForge/
 │  ├─ App.tsx                 # 툴바 + 탭 패널 + 토스트 + 단축키 도움말, 탭별 에러 바운더리
 │  ├─ index.css               # Tailwind v4 테마 토큰(forge-*, ember-*) + 컴포넌트 클래스(.panel, .btn, .input …)
 │  ├─ types/combat.ts         # 데이터 모델 (MoveData, FrameWindow, HitboxVolume, ComboLink, …)
-│  ├─ store/useCombatStore.ts # Zustand + immer 스토어 (Undo/Redo, 배치, 자동 저장)
-│  ├─ lib/                    # combatMath(피해·루트 계산), constants, factories, projectIO(+v1→v2 마이그레이션), notify, download
-│  ├─ data/presets/           # 샘플 프리셋 (대검·카타나·쌍단검 + 데모 루트 모션/큐, 적 + 공격 패턴)
+│  ├─ store/
+│  │  ├─ useCombatStore.ts    # Zustand + immer 스토어 (Undo/Redo, 배치, 자동 저장, v3 액션)
+│  │  ├─ useLabStore.ts       # Feel Lab 설정 (localStorage, Undo 없음, 프로젝트 밖)
+│  │  ├─ usePlaybackFx.ts     # 재생 중 틱마다 게시되는 표현 상태 (히트스톱·피격자·카메라)
+│  │  └─ studioBridge.ts      # 뷰포트의 3D 접촉·무기 끝 속도·반응 프레임 제공자
+│  ├─ lib/                    # combatMath(피해·루트 계산), constants, factories, projectIO(v1/v2 → v3 마이그레이션), notify, download
+│  │                          #   손맛 공용(Phase 4): hitFeel, feelTimeline(재생 타임라인·실제 시간), frameAdvantage(유불리·히트 확인·링크 분류),
+│  │                          #   phaseEdit(리플·총 프레임), animWarp, tickRate, batchEdit, targeting, hurtbox, feelDefaults
+│  ├─ data/presets/           # 샘플 프리셋 (대검·카타나·쌍단검 + 데모 루트 모션/큐, 적 + 공격 패턴, Feel Showcase)
 │  ├─ components/
 │  │  ├─ layout/              # Toolbar, StudioLayout(리사이즈 레이아웃), WeaponMoveList
 │  │  └─ ui/                  # NumberField, Splitter, ErrorBoundary, ShortcutHelp, useHelpHotkey, Toaster
 │  ├─ test/                   # 교차 기능 단위 테스트 (스토어 히스토리, 마이그레이션 부트 경로, 루트 모션 속성, UE5 파이프라인 교차 검증, 듀얼 상태 기계 …)
 │  └─ features/
-│     ├─ timeline/            # 타임라인 + 전역 단축키(useTimelineHotkeys) + 재생 클럭
-│     │                       #   FeelTracks.tsx (Root Motion / Feedback Cues 트랙), selectionFocus.ts (Delete 대상)
+│     ├─ timeline/            # 타임라인 + 전역 단축키(useTimelineHotkeys) + 재생 클럭(usePlaybackClock: 히트스톱 재생)
+│     │                       #   FeelTracks.tsx (Root Motion / Feedback Cues 트랙), ExtraTracks.tsx (Anim Speed / Hurtbox Win. / 마커 / 속도 그래프),
+│     │                       #   PlaybackControls.tsx (Hitstop 토글·실제 시간·fps), selectionFocus.ts (Delete 대상)
 │     ├─ viewport3d/          # react-three-fiber 씬, HUD, 카메라 프리셋, 충돌 판정
 │     │                       #   modelLoader / gltfImport / modelStore / sampleRig (GLB), proceduralSockets / attachSampler (본·소켓),
 │     │                       #   gizmoMath / useGizmoHotkeys / scene/HitboxGizmo (기즈모), RootMotionRuler, scene/CharacterRoot / CameraShakeRig
 │     ├─ feel/                # rootMotion(적분), cameraShake, audioSynth(Web Audio SFX), cuePreview
-│     ├─ inspector/           # 인스펙터 섹션 (+ FeelSections: 루트 모션·큐 편집기, HitboxSection: Attach bone)
+│     ├─ inspector/           # 인스펙터 섹션 (+ FeelSections: 루트 모션·큐 편집기, HitboxSection: Attach bone,
+│     │                       #   MoveFeelSections: 히트스톱·리액션·입력·타깃팅…, RecipeSection + feelRecipes, SummaryBadges, TotalFramesField)
+│     ├─ lab/                 # Feel Lab 서랍: 조건·더미·Duel·표시·Feel 배율·A/B·일괄 편집·체크리스트
 │     ├─ combos/              # 콤보 그래프(@xyflow/react) + 루트 패널
-│     ├─ simulator/           # 밸런스 시뮬레이션 엔진 + 차트(Recharts)
+│     ├─ simulator/           # 밸런스 시뮬레이션 엔진 + 차트(Recharts) + simFeel(Real DPS, 루트 분류)
 │     ├─ duel/                # Duel Arena: duelEngine(결정론 엔진) / duelBot / duelRuntime / duelFeel, 3D 씬, HUD, 로그, 텔레메트리, 패턴 편집기
 │     └─ exporters/           # Validator + UE5/Unity/Godot 내보내기 + 임포트 가이드
 │                             #   exportUE5Pipeline (노티파이 계획·태그), exportUE5Python (에디터 스크립트), exportUE5GAS (C++)
-├─ e2e/                       # Playwright 테스트 (app / timeline / inspector / combo-sim / export / project + phase3-*.spec.ts)
+├─ e2e/                       # Playwright 테스트 (app / timeline / inspector / combo-sim / export / project + phase3-*.spec.ts + phase4-*.spec.ts)
 ├─ scripts/
 │  ├─ smoke.cjs               # 헤드리스 스크린샷 스모크
 │  └─ screenshots.cjs         # README 스크린샷 생성 (docs/screenshots/)
-└─ docs/                      # ARCHITECTURE.md (계약·testid), screenshots/
+└─ docs/                      # ARCHITECTURE.md (계약·testid, §11 = v3 데이터·타이밍 규칙·라이브러리 레퍼런스), screenshots/
 ```
 
 자세한 내부 계약(스토어 액션, UI 키트, `data-testid` 목록)은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)를 참고하세요.
@@ -209,9 +318,9 @@ CombatForge/
 | `CombatProject` | `weapons[]`, `enemies[]`, `player`, 활성 무기/모션/적 ID |
 | `WeaponArchetype` | 이름, 카테고리, 색, 칼날 길이, 쌍수 여부, `moves[]`, `comboRoutes[]` |
 | `MoveData` | 이름, 모션 타입, `totalFrames`, `fps`(60), 스태미나 비용, 기본 피해, 강인도 피해, 히트스톱, 넉백, `windows[]`, `hitboxes[]`, `nextCombos[]`, 그래프 위치, 게임플레이 태그 |
-| `FrameWindow` | `type`(startup / active / recovery / dodge_cancel / attack_cancel / hyper_armor / iframe), `startFrame`, `endFrame` |
+| `FrameWindow` | `type`(startup / active / recovery / dodge_cancel / attack_cancel / hyper_armor / iframe / (v3) move_cancel / jump_cancel), `startFrame`, `endFrame`, (v3) `condition` |
 | `HitboxVolume` | `shape`(sphere / capsule / box), `position`, `rotation`(deg), `scale`, 시작·끝 프레임, 피해·강인도 배율 |
-| `ComboLink` | **출발 모션**의 `nextCombos`에 저장: `targetMoveId`, `input`, 선택적 `cancelFrame` |
+| `ComboLink` | **출발 모션**의 `nextCombos`에 저장: `targetMoveId`, `input`, 선택적 `cancelFrame`, (v3) `condition`, `blendFrames`, `direction` |
 | `ComboRoute` | 이름 있는 연계 `moveIds[]` (Combo Graph·Balance Sim에서 사용) |
 | `EnemyProfile` | HP, 최대 강인도, 강인도 회복/초, 방어력, 공격 주기(초), 공격 피해, 등급, (v2) `patterns[]` |
 | `PlayerStats` | 공격력 %, 최대 스태미나, 스태미나 회복/초, 회복 지연(초) |
@@ -226,15 +335,35 @@ CombatForge/
 | `MoveData.ueMontagePath` | 예: `/Game/Combat/Montages/AM_GS_Light1` (없으면 내보내기에서 `/Game/Combat/Montages/AM_<행 이름>`) |
 | `EnemyAttackPattern` | `{ name, totalFrames, telegraphStart, activeStart, activeEnd, recoveryEnd, parryStart, parryEnd, unguardable, damage, poiseDamage, motionType, phaseThresholdHpPct? }` — 불변식 `0 ≤ telegraphStart ≤ activeStart ≤ activeEnd ≤ recoveryEnd ≤ totalFrames−1`, `parryStart ≤ parryEnd` |
 
-### Schema v2 & 자동 마이그레이션
+**v3 필드** (Phase 4, 모두 선택 사항 — **필드가 없으면 예전 동작과 완전히 같습니다**):
 
-현재 프로젝트 스키마는 **`version: 2`** 입니다. `version < 2` 이거나 `version` 이 없는 파일은 v1로 보고 `migrateProjectV1toV2` 로 변환합니다:
-모든 기존 값은 그대로 두고 `hitbox.attachBone = 'root'`, `move.rootMotion = []`, `move.feedbackCues = []`, `enemy.patterns = []` 를 채웁니다
-(이미 있는 값은 유지, 여러 번 적용해도 같은 결과). v2 파일은 변경 없이 그대로 왕복됩니다.
+| 필드 | 내용 (없을 때) |
+|---|---|
+| `MoveData.hitstop` | `{ attackerFrames, victimFrames, mode: freeze / slow, slowScale, shakeAmplitude, attackerShakeAmplitude }` (없으면 양쪽 모두 `hitstopFrames`, freeze, 흔들림 없음) |
+| `MoveData.hitReaction` | `{ type: none / flinch / stagger / launch / knockdown, hitstunFrames, blockstunFrames, knockbackMeters, knockbackFrames, knockbackEasing, launchHeightMeters, guardStaminaDamage }` (없으면 경직 없음, 유불리는 "—") |
+| `MoveData.animSpeed[]` · `clipBinding` | 구간별 재생 속도(0.1–4) · GLB 클립 이름 + 시작 시간 (없으면 시간 = 프레임 / 60) |
+| `MoveData.charge` | `{ holdFrame, maxHoldFrames, damageScaleMax, poiseScaleMax, staminaPerSec }` |
+| `MoveData.inputBufferFrames` | 0–30 (없으면 10) |
+| `MoveData.targeting` | `{ turnRateDegPerSec, trackUntilFrame, warp?: { startFrame, endFrame, maxMeters, stopDistance } }` |
+| `MoveData.hurtboxWindows[]` | `{ startFrame, endFrame, heightScale, radiusScale }` — 저자세 등 |
+| `FeedbackCue` | 새 타입 `rumble` / `hit_flash` / `screen_flash` / `fov_kick` / `slow_mo`, `trigger`(frame / on_hit / on_block / on_whiff), `delayFrames`, `hitboxId`, `timeScale`, `fovDeg`, `color` |
+| `EnemyProfile.hurtboxes[]` · `CombatProject.playerHurtboxes[]` | 허트박스(약점은 `damageMultiplier`) (없으면 기본 몸 캡슐 1개 = 예전 더미 캡슐) |
+| `EnemyAttackPattern` | `trackUntilFrame`, `turnRateDegPerSec`, `hitstopFrames`, `playerHitstunFrames`, `playerBlockstunFrames`, `guardStaminaDamage`, `knockbackMeters` |
+| `PlayerStats.guard` | `{ stabilityPct, chipDamagePct, startupFrames }` (없으면 가드 없음) |
+| `CombatProject.feelOptions` | `{ shakeScale, flashScale, hitstopScale, rumbleScale, slowMoScale }` 0–2 (없으면 모두 1) |
 
-- **파일 불러오기**(`불러오기` 버튼 / `Ctrl+O`): 성공 토스트와 함께 "스키마 v1 → v2 자동 마이그레이션" 안내 토스트가 뜹니다. 불러오기 자체는 Undo 1단계입니다.
-- **자동 저장 데이터**: `localStorage` 키는 예전과 같은 `combatforge3d.project.v1` 이며, 앱 시작 시 같은 경로로 마이그레이션된 뒤 v2로 다시 저장됩니다.
+### Schema v3 & 자동 마이그레이션
+
+현재 프로젝트 스키마는 **`version: 3`** 입니다. `version` 이 3보다 작거나 없는 파일은 단계별로 변환합니다:
+v1(또는 버전 없음)은 `migrateProjectV1toV2` 가 기존 값을 그대로 두고 `hitbox.attachBone = 'root'`, `move.rootMotion = []`,
+`move.feedbackCues = []`, `enemy.patterns = []` 를 채우고, v2 → v3 (`migrateProjectV2toV3`)는 **버전 번호만** 올립니다(v3 필드를 넣지 않으므로
+숫자가 바뀌지 않음). 알 수 없는 값은 버리고 범위를 벗어난 v3 값은 클램프하며, v3 파일은 변경 없이 그대로 왕복됩니다.
+
+- **파일 불러오기**(`불러오기` 버튼 / `Ctrl+O`): 성공 토스트와 함께 "스키마 v2 → v3 자동 마이그레이션"(v1 파일이면 "v1 → v3") 안내 토스트가 뜹니다. 불러오기 자체는 Undo 1단계입니다.
+- **자동 저장 데이터**: `localStorage` 키는 예전과 같은 `combatforge3d.project.v1` 이며, 앱 시작 시 같은 경로로 마이그레이션된 뒤 v3로 다시 저장됩니다.
+- **읽을 수 없는 자동 저장**: 원본을 `combatforge3d.project.v1.corrupt` 에 그대로 백업하고 "저장된 프로젝트를 읽을 수 없습니다" 경고 토스트와 함께 샘플 프로젝트로 시작합니다.
 - 더 높은 버전의 파일은 경고 토스트와 함께 알 수 있는 필드만 읽습니다.
+- Feel Lab 설정은 `combatforge3d.lab.v1`, 마지막 GLB 파일은 IndexedDB `combatforge3d.models` 에 따로 저장되며 프로젝트 파일에는 들어가지 않습니다.
 
 **프레임 규칙**
 - 프레임은 **0부터 시작, 양 끝 포함(inclusive)** 입니다. 유효 범위: `0 ≤ startFrame ≤ endFrame ≤ totalFrames − 1`.
@@ -261,73 +390,170 @@ CombatForge/
 
 ## Keyboard Shortcuts
 
-앱에서 `?` 키를 누르면 같은 목록을 볼 수 있습니다. 텍스트·숫자·선택 입력란에 포커스가 있으면 단축키는 동작하지 않습니다
-(Ctrl+S / Ctrl+O 제외). Mac에서는 Ctrl 대신 ⌘ 를 사용합니다.
+앱에서 `?` 키를 누르면 같은 목록을 볼 수 있습니다(`src/components/ui/ShortcutHelp.tsx`). 텍스트·숫자·선택 입력란에 포커스가 있으면
+단축키는 동작하지 않습니다(Ctrl+S / Ctrl+O 제외). Mac에서는 Ctrl 대신 ⌘ 를 사용합니다.
 
 ### Global (모든 탭)
 | 키 | 동작 |
 |---|---|
-| `Ctrl+Z` | 실행 취소 (입력란 안에서는 텍스트 Undo) |
+| `Ctrl+Z` | 실행 취소 (입력 중에는 텍스트 Undo) |
 | `Ctrl+Y` / `Ctrl+Shift+Z` | 다시 실행 |
 | `Ctrl+S` | 프로젝트 JSON 저장 (입력 중에도 동작) |
 | `Ctrl+O` | 프로젝트 JSON 불러오기 |
-| `?` (`Shift+/`) | 단축키 도움말 열기/닫기 |
+| `?` (`Shift+/`) | 단축키 도움말 열기 / 닫기 |
 | `Esc` | 대화상자 닫기 |
+| `←` / `→` / `Home` / `End` | 메인 탭에 포커스가 있을 때: 탭 사이 이동 · `Enter` / `Space` 로 전환 |
 
-### Timeline (Studio 탭)
+### Timeline (Studio 탭, 입력란 밖에서)
 | 키 / 마우스 | 동작 |
 |---|---|
 | `Space` | 재생 / 일시정지 |
-| `,` / `.` | 이전 / 다음 프레임 (루프 켜짐이면 순환) |
+| `,` / `.` | 이전 / 다음 프레임 (루프 시 순환) |
 | `Shift+,` / `Shift+.` | 10프레임 이동 |
 | `Home` / `End` | 첫 / 마지막 프레임 |
-| `Delete` / `Backspace` | 선택 항목 삭제: 마지막으로 선택한 피드백 큐 / 루트 모션 구간, 그 외에는 선택한 윈도우 (없으면 선택한 히트박스) |
+| `Delete` / `Backspace` | 선택한 윈도우 삭제 (없으면 선택한 히트박스) |
+| `Delete` | 최근 선택한 피드백 큐 / 루트 모션 구간 삭제 |
 | `Esc` | 선택 해제 · 드래그 중이면 드래그 취소 |
-| `Ctrl+Wheel` | 타임라인 확대/축소 |
-| `Shift+Click` (◀/▶ 버튼) | 10프레임 이동 |
-| 빈 트랙 클릭 / 눈금자 클릭·드래그 | 윈도우 추가 / 프레임 이동(스크럽) |
-| Root Motion · Feedback Cues 빈 트랙 클릭 | 루트 모션 구간(12f) / 피드백 큐 추가 |
-| 블록 드래그 / 양 끝 드래그 | 이동 / 길이 조절 (루트 모션 구간·큐 포함, 드래그 1회 = Undo 1단계) |
+| `Ctrl+Wheel` | 타임라인 확대 / 축소 |
+| `Shift+Click` | ◀ / ▶ 버튼: 10프레임 이동 |
+| 클릭 | 빈 트랙: 윈도우 추가 · 눈금자: 프레임 이동(드래그로 스크럽) |
+| 드래그 | 블록: 이동 · 양 끝: 길이 조절 |
+| 클릭 | Root Motion / Feedback Cues 빈 트랙: 구간 · 큐 추가 |
+| 드래그 | 루트 모션 구간 · 큐: 이동 (구간 양 끝: 길이 조절) |
+| `Alt+Drag` | 윈도우 · 히트박스 · 구간의 끝을 드래그: 리플 편집 (뒤쪽 전부 함께 밀고 당김) |
+| 드래그 | 적중 / 가드 / 헛침 큐(▼ ■ ○): 접촉 프레임 기준 지연(delay) 변경 |
+| 클릭 | Anim Speed / Hurtbox Win. 빈 트랙: 재생 속도 구간 · 허트박스 구간 추가 |
+| `Delete` | 최근 선택한 Anim Speed 구간 / Hurtbox 구간 삭제 |
+| `−` / `+` | 하단 S / A / R 버튼: 선딜 · 판정 · 후딜 길이 ±1f (리플) |
+| `Tab` / `Enter` | 키보드: 윈도우 · 히트박스 · 구간 · 큐 블록에 포커스 → Enter로 선택 (아래 입력란에서 범위 편집, Delete 삭제) |
+
+드래그 1회 = Undo 1단계입니다.
+
+### Playback & Inspector (Studio 탭, Phase 4 · 버튼 / 입력란)
+| 키 / 마우스 | 동작 |
+|---|---|
+| 클릭 | **Hitstop on/off**: 히트스톱·슬로 모션 재생 ↔ 순수 프레임 재생 (단축키 없음) |
+| 클릭 | **Preview 60 / 30 / 20** · **Drop %**: 낮은 fps · 프레임 드랍으로 재생 |
+| 클릭 / `Shift+Click` | 인스펙터 Startup / Active / Recovery `−` / `+`: 길이 ±1f · Shift = ±5f (리플) |
+| `Enter` | 인스펙터 숫자 입력(총 프레임 · 범위): 확정 (실행 취소 1단계) |
+| `Esc` | 인스펙터 숫자 입력 · 총 프레임 슬라이더: 편집 시작 전 값으로 복원 |
+| `Esc` | Feel Lab 서랍 닫기 (툴바 플라스크 버튼으로 열기) |
 
 ### Combo Graph 탭
 | 키 / 마우스 | 동작 |
 |---|---|
 | `Delete` / `Backspace` | 선택한 링크 삭제 |
 | `Esc` | 링크 선택 해제 |
-| 노드 오른쪽 핸들 → 다른 노드로 드래그 | 링크 생성 (툴바에서 고른 입력) |
-| 엣지 클릭 / 노드 클릭 | 링크 편집 / 모션 선택 |
-| 노드 더블클릭 | Studio 탭에서 편집 |
-| 휠 / 빈 곳 드래그 | 줌 / 화면 이동 |
+| 드래그 | 노드 오른쪽 핸들 → 다른 노드: 링크 생성 (선택한 입력) |
+| 클릭 | 링크: 편집 · 노드: 모션 선택 |
+| 더블클릭 | 노드: Studio 탭에서 편집 |
+| 휠 | 확대 / 축소 · 빈 곳 드래그: 화면 이동 |
 
-### Viewport (Studio 탭 3D 뷰, 마우스)
-| 마우스 | 동작 |
+### Viewport (Studio 탭 3D 뷰, 키는 입력란 밖에서)
+| 키 / 마우스 | 동작 |
 |---|---|
 | 왼쪽 드래그 | 카메라 회전 (Orbit) |
 | 오른쪽 드래그 | 카메라 이동 (Pan) |
 | 휠 | 줌 |
-| 히트박스 클릭 | 히트박스 선택 (기즈모 표시) |
-| `W` / `E` / `R` | 기즈모: 이동 / 회전 / 크기 (Ctrl·Alt 없이, 입력 중 제외) |
-| `Esc` | 기즈모 드래그 중: 되돌리기 · 그 외: 선택 해제 (기즈모 분리) |
-| 기즈모 핸들 드래그 | 히트박스 변형 (드래그 1회 = Undo 1단계) |
-| `.glb` / `.gltf` 파일 끌어다 놓기 | 캐릭터 불러오기 |
+| 클릭 | 히트박스 선택 (선택하면 기즈모 표시) |
+| 클릭 | 허트박스 선택 (Lab · Display에서 허트박스 표시 중, 기즈모로 편집) |
+| `W` / `E` / `R` | 기즈모: 이동 / 회전 / 크기 |
+| `Esc` | 드래그 중: 되돌리기 · 그 외: 선택 해제 (기즈모 분리) |
+| 끌어다 놓기 | `.glb` / `.gltf` 파일을 뷰포트에 놓기: 캐릭터 불러오기 |
 
-### Duel Arena 탭
+### Duel Arena 탭 (전투 중 · `?` 를 누르면 전투 일시정지)
 | 키 / 마우스 | 동작 |
 |---|---|
 | `J` / 왼쪽 클릭 | 약공격 (Light) |
 | `K` / 오른쪽 클릭 | 강공격 (Heavy) |
+| `J` / `K` 누르고 있기 | 차지 공격: 누르고 있으면 차지, 떼면 공격 (차지 설정이 있는 기술 · 마우스 버튼도 동일) |
 | `Space` | 회피 (Dodge) |
-| `F` / `Shift` | 패리 (Parry) |
+| `F` / `Shift` | 패리 (Parry) · 정확한 타이밍은 `F` 권장 |
+| `L` 누르고 있기 | 가드 (Guard): 누르는 동안 막기 · 가드 경직 / 가드 브레이크 (`player.guard` 설정 시) |
+| `I` | 점프 (Jump) |
+| `W` / `A` / `S` / `D` | 이동 · 방향 입력 (W = 적 방향, 방향 지정 링크) |
+| `Q` / `R3` | 다음 타깃으로 락온 전환 (적이 2명 이상일 때 · 게임패드 R3) |
 | `R` | 전투 리셋 |
 
 한글 IME 상태에서도 물리 키 기준(`KeyJ` 등)으로 동작합니다. Autoplay 중에는 수동 입력이 무시됩니다.
 
-### Layout (Studio 탭 패널 경계)
+### Duel Arena · Gamepad (표준 매핑, 자동 플레이 중에는 무시)
+| 버튼 | 동작 |
+|---|---|
+| L-stick | 이동 · 방향 입력 |
+| `X` / `RB` | 약공격 (누르고 있으면 차지) |
+| `Y` / `RT` | 강공격 (누르고 있으면 차지) |
+| `A` | 점프 |
+| `B` | 회피 |
+| `LT` | 패리 |
+| `LB` 누르고 있기 | 가드 |
+| `R3` | 다음 타깃 (락온 전환) |
+
+### Layout (Studio 탭 패널 경계, splitter)
 | 키 / 마우스 | 동작 |
 |---|---|
-| 경계 드래그 | 패널 크기 조절 (자동 저장) |
-| 경계에 포커스 후 `←` `→` / `↑` `↓` | 16px씩 조절 (`Shift` = 64px) |
+| 드래그 | 패널 크기 조절 (자동 저장) |
+| `←` / `→` / `↑` / `↓` | 포커스된 splitter 이동 16px (`Shift` = ×4) |
 | 더블클릭 / `Enter` | 기본 크기로 초기화 |
+| 클릭 | splitter 위쪽 ‹ / › 버튼: 왼쪽 목록 · 인스펙터 숨기기 / 보이기 (좁은 화면용, 자동 저장) |
+
+---
+
+## Hit-feel Formulas
+
+모든 탭(인스펙터 배지, 타임라인 재생, Combo 루트 패널, Balance Sim, Lab, Validator, Duel)이 `src/lib/` 의 같은 함수
+(`feelTimeline`, `frameAdvantage`, `hitFeel`)로 계산하므로 숫자가 틱 단위로 일치합니다(`src/test/frameRules.crosscheck.test.ts`).
+전체 정의는 [ARCHITECTURE §11.2](docs/ARCHITECTURE.md) 에 있습니다. 아래에서 **틱**은 실제 60Hz 갱신 1회, **F** 는 접촉(적중) 프레임,
+**T** 는 접촉 틱(= 0 기준), `N_a` / `N_v` 는 공격자 / 피격자 히트스톱(`round(프레임 × hitstopScale)`), `S` 는 경직(가드 시 가드 경직)입니다.
+
+**히트스톱과 피격자 타이밍**
+- 공격자(freeze): F를 T에 보여 주고 T+1..T+N_a 동안 멈춘 뒤 T+N_a+1 에 F+1. slow 모드는 그 N_a 틱 동안 틱당 `slowScale` 프레임씩 진행합니다.
+- 다단 히트: 새 접촉은 남은 정지를 `max(남은 틱, N_a)` 로 만듭니다(합산하지 않음). 같은 틱의 여러 접촉(여러 히트박스·여러 적)은 가장 긴 정지 1회입니다.
+- 피격자: T..T+N_v 히트스톱 → 다음 S틱 경직 → **T + N_v + S + 1 틱부터 행동 가능**.
+
+**프레임 유불리 (On hit / On block)**
+
+```
+공격자 종료 = N_a + (totalFrames − F)          (slow 히트스톱은 그만큼 빨리 진행)
+피격자 행동 = N_v + S + 1
+유불리      = 피격자 행동 − 공격자 종료          (+ = 공격자가 먼저 움직임)
+```
+
+히트스톱이 같으면 대전 격투의 `S − (F 이후 남은 프레임)` 과 같습니다. 캔슬 가능한 모션은 가장 이른 캔슬 프레임 c(> F) 기준 값도 함께 계산합니다
+(`N_a + (c − F)`). 피격 리액션이 없는 모션은 경직을 알 수 없으므로 "—" 입니다. 기본 F = 마지막 접촉.
+
+**히트 확인 창 (Hit confirm)**
+
+```
+창 = N_a + (L − F) 틱     L = 적중 시 쓸 수 있는 캔슬 윈도우 / 콤보 링크의 마지막 프레임 (모션 끝 링크 제외)
+창 ≥ 사람 반응 속도(Lab, 기본 13f) → OK,  미만 → TIGHT,  이어갈 것이 없으면 —
+```
+
+**진짜 콤보 (TRUE COMBO / GAP nf)**
+
+```
+c   = max(링크 시작 프레임, F + 1)                     전환 프레임 (링크 창을 넘으면 UNREACHABLE)
+G   = 후속 기술의 첫 판정 프레임
+gap = (N_a + c − F + G) − (N_v + S + 1) + 1
+gap ≤ 0 → TRUE COMBO (상대의 마지막 경직 틱 안에 적중),  gap = n > 0 → GAP nf (상대가 n틱 행동 가능)
+```
+
+판정이 없는 동작(회피·스텝 → 공격, 공격 → 회피)이 낀 링크는 콤보가 아니라 **MOVE** 링크입니다. 블렌드 프레임은 시각 전용으로 숫자를 바꾸지 않습니다.
+
+**실제 시간 · Real DPS · Hitstop cost**
+
+```
+실제 틱    = 프레임 + 히트스톱 틱(공격자 정지) + 슬로 모션 틱          (computeRealTime)
+Real DPS   = 처치까지 피해 / 실제 시간으로 잰 TTK  (Count hitstop 켜짐; 적 공격 주기·스태미나 회복은 계속 흐름)
+Hitstop cost = 1 − Real DPS / DPS
+```
+
+루트의 각 단계는 다음 기술로 넘어가는 링크 전환 프레임까지의 실제 시간으로 계산하며, 전환 시점에 남은 슬로 모션은 다음 기술을 느리게 하지 않습니다.
+
+**조건**: `on_hit` = 이번 실행에서 가드되지 않은 적중이 있음, `on_block` = 가드만 됨, `on_whiff` = 아무 접촉도 없음
+(적중 > 가드 > 없음 순으로 합침). 링크는 자기 조건과 그 링크를 여는 캔슬 윈도우의 조건을 모두 만족해야 합니다.
+`on_hit` / `on_block` 큐는 접촉 프레임 + 지연, `on_whiff` 큐는 접촉이 하나도 없을 때 `min(마지막 판정 프레임 + 1, 마지막 프레임)` + 지연에 발동하며,
+지연은 모션 시계 기준이라 freeze 히트스톱 동안에는 줄지 않습니다.
 
 ---
 
@@ -335,6 +561,8 @@ CombatForge/
 
 Export & Validate 탭에서 대상 엔진을 고르고 **복사 / 다운로드 / 전체 다운로드** 하세요.
 Validator에 오류가 있으면 내보내기 전에 경고 배너가 표시됩니다. 모든 대상에서 프레임은 0-based inclusive, 60 fps 입니다.
+내보내기는 v2까지의 데이터만 다룹니다: v3 필드(히트스톱 설정, 피격 리액션, 캔슬/링크 조건, 새 큐 타입·트리거, 차지, 타깃팅, 허트박스 등)는
+파일에 들어가지 않으며(레거시 `hitstopFrames` 는 그대로 나감), 엔진에서 다시 가져오기(import)도 아직 없습니다.
 
 ### Unreal Engine 5: DataTable import guide
 
@@ -505,12 +733,45 @@ poise  = poiseDamage × hitbox.poiseMultiplier
 - **기술 세트**: 약공격 = 무기 첫 콤보 루트의 첫 모션(없으면 첫 루트 공격), 강공격 = 그 모션의 `heavy` 링크 대상, 회피 = `dodge` 링크 대상 / 첫 dodge 모션 / 내장 Roll,
   패리 = 이름에 "parry"가 있거나 `parry` 링크가 있는 히트박스 없는 모션, 없으면 내장 Parry.
 - **연계**: 모션 재생 중 입력은 `getLinkStartFrame` 부터 해당 캔슬 윈도우가 끝날 때까지 콤보 링크를 따릅니다. 패리 성공 후 공격 입력은 패리 모션의 `parry` 링크(예: Riposte)를 따릅니다.
-- **입력 버퍼**: 1칸, 10프레임. 새 입력이 이전 입력을 대체하고, 히트스톱 동안에는 줄지 않습니다.
+- **입력 버퍼**: 1칸, 현재 모션의 `inputBufferFrames`(없으면 10프레임). 새 입력이 이전 입력을 대체하고, 히트스톱 동안에는 줄지 않습니다.
 - **스태미나**: 행동에는 스태미나 > 0 이 필요(0까지 내려갈 수 있음), 회복은 `staminaRegenDelaySec` 후 `staminaRegenPerSec`.
 - **패리 판정**(패리 동작이 시작되는 프레임 f 기준): unguardable → 실패, `f < parryStart` → TOO EARLY, `f > parryEnd` → TOO LATE,
   그 외 성공(오프셋 `f − parryStart`, **3프레임 미만이면 PERFECT**). 성공하면 공격이 취소되고 적이 경직(45f / 퍼펙트 75f)하며 최대 강인도의 25% / 50% 피해.
 - **회피**: 무적(iframe) 윈도우가 적의 판정과 겹치면 I-FRAME EVADE. 슈퍼아머 윈도우 중 피격은 피해만 받고 경직되지 않습니다(피격 경직 22f).
 - **피해**: Balance Sim과 같은 공식(`computeHitDamage`). 적의 윈드업/텔레그래프 중 적중 = COUNTER HIT(강인도 ×1.5), 후딜·경직 중 적중 = PUNISH.
   강인도 붕괴 시 100f 스태거.
-- **적 AI**: 접근 → 패턴 공격(판정 시작 전까지 플레이어 추적) → 접근. 패턴은 시드 RNG로 선택하며 HP%가 임계값 이하가 되면 페이즈 2 패턴이 열립니다.
+- **적 AI**: 접근 → 패턴 공격(판정 시작 전까지 플레이어 추적, v3: `trackUntilFrame` 까지 `turnRateDegPerSec` 로 회전한 뒤 방향 고정 — 옆으로 피하면 빗나감) → 접근.
+  패턴은 시드 RNG로 선택하며 HP%가 임계값 이하가 되면 페이즈 2 패턴이 열립니다.
 
+**v3 규칙** (데이터를 저작했을 때만 적용, 없으면 위의 예전 결과와 비트 단위로 같음 — `duelEngine.legacy.test.ts` 가 기록된 해시로 고정)
+- **히트스톱**: `resolveHitstop(move, feel)`. 1:1 freeze는 `min(공격자, 피격자)` 동안 세계 전체가 멈추고 긴 쪽이 차이만큼 더 멈춥니다. slow는 각자의 시계가
+  `slowScale` 로 진행합니다. 1:N에서는 각 전투원이 따로 멈추며(관여하지 않은 적은 계속 행동), 같은 틱의 여러 접촉에서 공격자 정지는 **최댓값 1회**입니다.
+- **피격 리액션**: 적이 공격 중(`telegraphStart`~`activeEnd`)이고 적중 뒤에도 강인도가 남아 있으면 none / flinch 는 버티고(ARMORED),
+  stagger / launch / knockdown 은 항상 공격을 끊습니다. 경직 타이밍은 [Hit-feel Formulas](#hit-feel-formulas)와 같고(접촉 T, T+N_v+S+1 에 행동 가능),
+  launch / knockdown 은 무적 기상 시간이 더해집니다. 상대의 경직(마지막 경직 틱 포함) 중에 들어간 적중은 콤보로 집계되어 "TRUE COMBO ×n" 으로 기록됩니다.
+- **캔슬**: `move_cancel` 윈도우는 스틱 입력으로 모션을 끝내고, `jump_cancel` 은 점프 입력을 허용합니다. 윈도우·링크 조건은 이번 모션의 적중 상태를 씁니다.
+- **차지**: 공격 버튼을 누르고 있으면 `holdFrame` 에서 최대 `maxHoldFrames` 동안 멈추며 스태미나를 쓰고, 떼면 이어집니다(피해·강인도 × 차지 비율).
+- **가드**(`player.guard`, `L` 누르고 있기): `startupFrames` 뒤에 올라가고, 앞에서 오는 가드 가능 공격을 막습니다. 스태미나 −(가드 스태미나 피해) × (1 − 안정성%),
+  HP −피해 × 칩%, 가드 경직(패턴 값 또는 12f). 스태미나가 0이 되면 GUARD BREAK.
+- **허트박스**: `project.playerHurtboxes` + 현재 모션의 `hurtboxWindows`(저자세로 높은 공격 회피), 적 허트박스의 약점 배율.
+- **적 1~3명**: 원호 위에 배치되고, 기본으로 **공격 토큰**을 가진 한 명만 접근·공격합니다(동시 공격 옵션으로 해제). 모든 적이 쓰러져야 K.O. 로 끝나며,
+  `Q` / R3 로 락온 대상을 바꿉니다.
+- **Lab 조건**: 입력 지연, 시뮬레이션 fps + 프레임 드랍, 스윕 판정, 수동 적, 무한 HP, 가드하는 적. **Hot apply** 는 가능한 경우 데이터 수정을 진행 중인 전투에 바로 반영합니다.
+
+---
+
+## Known Limitations
+
+- **엔진 내보내기 / 가져오기에 v3 데이터가 없습니다.** UE5 / Unity / Godot 출력은 Phase 3와 같고, 히트스톱 설정·리액션·조건·새 큐 등 v3 필드는
+  내보내지 않습니다. 엔진에서 다시 가져오는 기능도 없습니다.
+- **Balance Sim, Validator, Combo 루트 패널, Feel recipe 는 예측 접촉**(각 히트박스의 첫 프레임에 적중)을 씁니다. 뷰포트의 실제 3D 판정(더미 위치,
+  본에 붙은 칼날, 루트 모션)과 다를 수 있으며, Studio 쪽 숫자(재생, 인스펙터 배지, Lab 체크리스트, 링크 편집기 배지)는 현재 모션에 한해 3D 판정을 씁니다.
+  인스펙터의 접촉 표시(`contact … · 3D hit test` / `predicted (3D: miss)`)로 어느 쪽인지 확인하세요.
+- **마우스로만 되는 조작**: 3D 뷰포트의 카메라 회전·이동, 히트박스·허트박스 클릭 선택과 기즈모 드래그(값은 인스펙터 입력란으로 편집 가능),
+  Combo Graph의 노드 배치와 핸들 드래그로 링크 만들기(인스펙터 *Combo Links* 로 대신 추가 가능), 타임라인의 Alt+드래그 리플(−/+ 버튼으로 대신 가능),
+  큐 마커 드래그, Duel 패턴 타임라인 핸들 드래그(입력란으로 대신 가능).
+- **게임패드**: Duel 조작과 `rumble` 큐(Gamepad API 진동)는 표준 매핑 기준으로 구현되어 있지만 **실제 패드로는 검증하지 않았습니다**. 진동은 화면 표시로도 보입니다.
+- **무기 끝 속도 그래프**는 절차적 마네킹에서 포즈가 크게 바뀌는 프레임에 비현실적인 순간 속도(스파이크)를 보일 수 있습니다. 상대적인 흐름을 보는 용도로 쓰세요.
+- **Duel 봇**은 1:3 전투에서 일부 시드에 집니다(공격 토큰을 써도 측면 적에게 맞는 경우). 봇 결과는 밸런스 판정 기준이 아니라 재생 확인용입니다.
+- Studio 재생은 화면 갱신(requestAnimationFrame) 시각 기준이라, 갱신이 느리면 일부 틱은 표시되지 않고 건너뜁니다(그 사이 큐는 그래도 발동).
+  한 번에 0.1초 넘게 멈추면 그만큼 재생이 실제보다 느려집니다. 배지·실제 시간 숫자는 틱 기준이라 영향을 받지 않습니다.

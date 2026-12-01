@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { resetCombatStore, useCombatStore } from '../../store/useCombatStore';
+import { resetLabStore, useLabStore } from '../../store/useLabStore';
 import { useHelpStore } from '../../components/ui/useHelpHotkey';
 import { getDuelEngine, getPendingDuelConfig, resetDuelRuntime, tickDuel, useDuelStore } from './duelRuntime';
 import { getPlayerMove } from './duelEngine';
@@ -21,6 +22,7 @@ const tick = (n: number, dt = 1 / 60) =>
 describe('DuelArenaTab', () => {
   beforeEach(() => {
     resetCombatStore();
+    resetLabStore();
     resetDuelRuntime();
     useHelpStore.getState().setOpen(false);
     // The real-time loop is driven manually through tickDuel in these tests.
@@ -131,6 +133,41 @@ describe('DuelArenaTab', () => {
     expect(mapDuelKey({ code: 'KeyR', key: 'ㄱ' })).toBe('reset');
     expect(mapDuelKey({ code: '', key: 'j' })).toBe('light');
     expect(mapDuelKey({ code: 'KeyW', key: 'w' })).toBeNull();
+    expect(mapDuelKey({ code: 'KeyQ', key: 'ㅂ' })).toBe('target');
+  });
+
+  it('1 : N: the enemy count selector rebuilds the idle fight, the HUD lists every enemy and Q cycles the target', () => {
+    render(<DuelArenaTab />);
+    expect(screen.queryByTestId('duel-enemy-list')).toBeNull();
+    expect(screen.getByTestId('duel-training-simultaneous')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('duel-enemy-count-3'));
+    expect(useLabStore.getState().duel.enemyCount).toBe(3);
+    expect(getDuelEngine()!.state.enemies).toHaveLength(3);
+    expect(arena()).toHaveAttribute('data-enemy-count', '3');
+    for (const n of [1, 2, 3]) {
+      expect(screen.getByTestId(`duel-enemy-row-${n}`)).toBeInTheDocument();
+      expect(screen.getByTestId(`duel-enemy-hp-${n}`)).toHaveAttribute('data-value', '420');
+      expect(screen.getByTestId(`duel-enemy-poise-${n}`)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId('duel-enemy-row-1')).toHaveAttribute('data-target', 'true');
+    expect(screen.getByTestId('duel-legend-target')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('btn-duel-start'));
+    fireEvent.keyDown(window, { code: 'KeyQ', key: 'q' });
+    tick(1);
+    expect(getDuelEngine()!.state.target).toBe(1);
+    tick(3);
+    expect(screen.getByTestId('duel-enemy-row-2')).toHaveAttribute('data-target', 'true');
+    expect(screen.getByTestId('duel-enemy-panel')).toHaveAttribute('data-target', '2');
+    // simultaneous attacks reach the running engine immediately
+    fireEvent.click(screen.getByTestId('duel-training-simultaneous'));
+    expect(getDuelEngine()!.lab.simultaneousAttacks).toBe(true);
+    // a count change during a started fight waits for the reset (stale badge)
+    fireEvent.click(screen.getByTestId('duel-enemy-count-1'));
+    expect(getDuelEngine()!.state.enemies).toHaveLength(3);
+    expect(screen.getByTestId('duel-stale')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('btn-duel-reset'));
+    expect(getDuelEngine()!.state.enemies).toHaveLength(1);
+    expect(screen.queryByTestId('duel-enemy-list')).toBeNull();
   });
 
   it('autoplay fights to the end: log, telemetry summary and published events', () => {

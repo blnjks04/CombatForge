@@ -22,8 +22,13 @@ export class TimelineClipPlayer {
     this.mixer = new AnimationMixer(root);
   }
 
-  /** Applies the pose; returns false when nothing changed since the last call. */
-  update(clip: AnimationClip | null, frame: number): boolean {
+  private time = Number.NaN;
+
+  /**
+   * Applies the pose; returns false when nothing changed since the last call. `timeSec` overrides
+   * the clip time (Phase 4 anim speed / clip binding, see animTime.ts); default = frame / 60.
+   */
+  update(clip: AnimationClip | null, frame: number, timeSec?: number): boolean {
     if (clip !== this.clip) {
       this.mixer.stopAllAction();
       restoreRestPose(this.root);
@@ -37,14 +42,21 @@ export class TimelineClipPlayer {
       }
       this.clip = clip;
       this.frame = Number.NaN;
+      this.time = Number.NaN;
     }
-    if (frame === this.frame) return false;
+    let t = 0;
+    if (clip) {
+      const d = Number.isFinite(clip.duration) && clip.duration > 0 ? clip.duration : 0;
+      t = timeSec === undefined ? clipTimeAtFrame(frame, clip.duration, this.fps) : Math.min(d, Math.max(0, Number.isFinite(timeSec) ? timeSec : 0));
+    }
+    if (frame === this.frame && t === this.time) return false;
     this.frame = frame;
+    this.time = t;
     const a = this.action;
     if (a && clip) {
       a.enabled = true;
       a.paused = false;
-      a.time = clipTimeAtFrame(frame, clip.duration, this.fps);
+      a.time = t;
       this.mixer.update(0);
     }
     return true;
@@ -54,6 +66,7 @@ export class TimelineClipPlayer {
   invalidate(): void {
     this.clip = undefined;
     this.frame = Number.NaN;
+    this.time = Number.NaN;
   }
 
   dispose(): void {

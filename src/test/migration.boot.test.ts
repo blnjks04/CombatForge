@@ -70,7 +70,7 @@ describe('migration: LocalStorage boot path', () => {
       const st = useCombatStore.getState();
       const p = st.project;
 
-      expect(p.version).toBe(2);
+      expect(p.version).toBe(3);
       expect(p.name).toBe('Legacy Souls Project');
       // selection restored from the stored ids
       expect(p.activeWeaponId).toBe(v1.activeWeaponId);
@@ -111,7 +111,7 @@ describe('migration: LocalStorage boot path', () => {
     vi.advanceTimersByTime(150);
     stop();
     const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
-    expect(saved.version).toBe(2);
+    expect(saved.version).toBe(3);
     expect(saved.name).toBe('Legacy Souls Project');
     expect(saved.weapons[1].moves[1]).toMatchObject({ name: 'Legacy Iaido', baseDamage: 123, rootMotion: [], feedbackCues: [] });
     expect(saved.weapons[1].moves[1].hitboxes[0].attachBone).toBe('root');
@@ -148,7 +148,7 @@ describe('migration: LocalStorage boot path', () => {
       const { useCombatStore } = await bootStore();
       const p = useCombatStore.getState().project;
       expect(p.name).toBe(createDefaultProject().name);
-      expect(p.version).toBe(2);
+      expect(p.version).toBe(3);
       expect(p.weapons.length).toBeGreaterThan(0);
     }
   });
@@ -167,12 +167,12 @@ describe('migration: openProjectFile', () => {
     expect(toasts.filter((t) => t.kind === 'success')).toHaveLength(1);
     const info = toasts.filter((t) => t.kind === 'info');
     expect(info).toHaveLength(1);
-    expect(info[0].title).toContain('v1 → v2');
+    expect(info[0].title).toContain('v1 → v3');
     expect(store.useToastStore.getState().toasts.find((t) => t.kind === 'success')!.message).toBe('legacy.combatforge.json');
 
     const st = store.useCombatStore.getState();
     expect(st.project.name).toBe('Legacy Souls Project');
-    expect(st.project.version).toBe(2);
+    expect(st.project.version).toBe(3);
     expect(store.selectActiveMove(st)).toMatchObject({ name: 'Legacy Iaido', baseDamage: 123, rootMotion: [], feedbackCues: [] });
     expect(st.project.enemies.every((e) => Array.isArray(e.patterns))).toBe(true);
     expect(st.past).toHaveLength(1);
@@ -188,7 +188,7 @@ describe('migration: openProjectFile', () => {
     const store = await bootStore();
     picked.file = { name: 'old.json', text: JSON.stringify(v1Project({ withVersion: false })) };
     await store.useCombatStore.getState().openProjectFile();
-    expect(toastsOf(store).filter((t) => t.kind === 'info').map((t) => t.title)).toEqual([expect.stringContaining('v1 → v2')]);
+    expect(toastsOf(store).filter((t) => t.kind === 'info').map((t) => t.title)).toEqual([expect.stringContaining('v1 → v3')]);
   });
 
   it('a v2 file loads without a migration toast', async () => {
@@ -204,14 +204,14 @@ describe('migration: openProjectFile', () => {
   it('a file from a newer schema loads with a warning toast', async () => {
     const store = await bootStore();
     const p = JSON.parse(serializeProject(createDefaultProject()));
-    p.version = 3;
+    p.version = 4;
     picked.file = { name: 'future.json', text: JSON.stringify(p) };
     await expect(store.useCombatStore.getState().openProjectFile()).resolves.toBe(true);
     const kinds = toastsOf(store).map((t) => t.kind);
     expect(kinds).toContain('success');
     expect(kinds).toContain('warning');
     expect(kinds).not.toContain('info');
-    expect(store.useCombatStore.getState().project.version).toBe(2);
+    expect(store.useCombatStore.getState().project.version).toBe(3);
   });
 
   it('invalid JSON or a project without weapons: error toast, state untouched, no history', async () => {

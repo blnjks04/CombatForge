@@ -11,7 +11,17 @@
 import type { FeedbackCue, FeedbackCueType, MoveData, RootMotionSegment } from '../../types/combat';
 import { firstWindowStart, getWindowsOfType } from '../../lib/combatMath';
 
-const CUE_SHORT: Record<FeedbackCueType, string> = { camera_shake: 'cam', sfx_swing: 'swg', sfx_impact: 'imp', vfx_spark: 'vfx' };
+export const CUE_SHORT: Record<FeedbackCueType, string> = {
+  camera_shake: 'cam',
+  sfx_swing: 'swg',
+  sfx_impact: 'imp',
+  vfx_spark: 'vfx',
+  rumble: 'rmb',
+  hit_flash: 'hfl',
+  screen_flash: 'sfl',
+  fov_kick: 'fov',
+  slow_mo: 'slo',
+};
 
 export type CueSpec = Omit<FeedbackCue, 'id'>;
 export type RootMotionSpec = Omit<RootMotionSegment, 'id' | 'lateralMeters' | 'yawDeg' | 'easing'> & Partial<Pick<RootMotionSegment, 'lateralMeters' | 'yawDeg' | 'easing'>>;

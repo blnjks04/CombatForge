@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { AnimationClip, Object3D } from 'three';
+import type { MoveData } from '../../types/combat';
 import { ROOT_BONE } from '../../lib/constants';
 import { PROCEDURAL_SOCKETS } from './proceduralSockets';
 
@@ -110,4 +111,21 @@ export function useAttachBoneOptions(): string[] {
 export function getActiveClip(s: Pick<ModelState, 'model' | 'activeClipName'>): AnimationClip | null {
   if (!s.model || !s.activeClipName) return null;
   return s.model.clips.find((c) => c.name === s.activeClipName) ?? null;
+}
+
+/**
+ * Phase 4: the clip previewed for `move`: its `clipBinding.clipName` when the loaded model has that
+ * clip, otherwise the toolbar's active clip (the pre-v3 behaviour for moves without a binding).
+ */
+export function getMoveClip(
+  s: Pick<ModelState, 'model' | 'activeClipName'>,
+  move: Pick<MoveData, 'clipBinding'> | null | undefined,
+): AnimationClip | null {
+  if (!s.model) return null;
+  const bound = move?.clipBinding?.clipName;
+  if (bound) {
+    const c = s.model.clips.find((x) => x.name === bound);
+    if (c) return c;
+  }
+  return getActiveClip(s);
 }

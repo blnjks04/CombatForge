@@ -11,6 +11,7 @@ import {
   Rotate3d,
   Ruler,
   Scale3d,
+  Shield,
   Sparkles,
   Target,
   TriangleAlert,
@@ -19,13 +20,15 @@ import {
   X,
 } from 'lucide-react';
 import { type ComponentType, type ReactNode, useRef } from 'react';
-import { useActiveMove } from '../../store/useCombatStore';
+import { selectActiveMove, useActiveMove, useCombatStore } from '../../store/useCombatStore';
+import { useLabStore } from '../../store/useLabStore';
 import type { GizmoMode } from './gizmoMath';
 import { clipDurationToFrames } from './gltfImport';
 import { fitActiveMoveToClip, importModelFile, loadSampleRig, unloadModel } from './modelLoader';
-import { getActiveClip, useModelStore } from './modelStore';
+import { getMoveClip, useModelStore } from './modelStore';
 import { CAMERA_PRESETS, CAMERA_PRESET_ORDER, useViewportUi } from './viewStore';
 import { hasRootMotion } from './rootMotionFrame';
+import { plural } from '../../components/ui/format';
 
 type ToggleKey = 'showHitboxes' | 'showGhosts' | 'showTrail' | 'showDummy';
 
@@ -39,7 +42,7 @@ const TOGGLES: { key: ToggleKey; label: string; testId: string; Icon: ComponentT
 /** Feel preview toggles (Phase 3-2): root motion (+ ghost / ruler) and camera shake. */
 const FEEL_TOGGLES: { key: 'showRootMotion' | 'cameraShake'; label: string; testId: string; Icon: ComponentType<{ size?: number }> }[] = [
   { key: 'showRootMotion', label: 'Apply root motion (origin ghost + distance ruler); off = in-place preview', testId: 'btn-toggle-rootmotion', Icon: Footprints },
-  { key: 'cameraShake', label: 'Camera shake (camera_shake cues + landed hits)', testId: 'btn-toggle-shake', Icon: Vibrate },
+  { key: 'cameraShake', label: 'Camera feedback: shake (camera_shake cues + landed hits) and FOV kick', testId: 'btn-toggle-shake', Icon: Vibrate },
 ];
 
 const GROUP = 'flex items-center gap-0.5 rounded-md border border-forge-700 bg-forge-950/80 p-0.5 backdrop-blur-sm';
@@ -72,7 +75,7 @@ function GizmoControls() {
           onClick={() => setMode(m)}
         >
           <Icon size={13} />
-          {key && <span className="font-mono text-[9px] text-slate-500">{key}</span>}
+          {key && <span className="font-mono text-[11px] text-slate-400">{key}</span>}
         </button>
       ))}
       <span className="mx-0.5 h-4 w-px bg-forge-700" aria-hidden />
@@ -102,7 +105,9 @@ function RigControls() {
   const setMode = useModelStore((s) => s.setMode);
   const setActiveClip = useModelStore((s) => s.setActiveClip);
   const move = useActiveMove();
-  const clip = getActiveClip({ model, activeClipName });
+  // Phase 4: the clip shown for the active move = its clipBinding (when the model has it), else the toolbar clip.
+  const clip = getMoveClip({ model, activeClipName }, move);
+  const bound = !!move?.clipBinding && clip?.name === move.clipBinding.clipName;
   const clipFrames = clip ? clipDurationToFrames(clip.duration) : 0;
   const custom = mode === 'custom' && !!model;
 
@@ -168,10 +173,15 @@ function RigControls() {
           <select
             className="input h-6 w-36 py-0 text-[11px]"
             data-testid="viewport-clip-select"
+            data-bound={bound ? 'true' : 'false'}
             aria-label="Animation clip"
-            title="타임라인에 동기화할 애니메이션 클립 (시간 = 프레임 / 60)"
+            title={
+              bound
+                ? `이 무브에 바인딩된 클립 (move.clipBinding). 시간 = 애니 속도 반영 소스 시간`
+                : '타임라인에 동기화할 애니메이션 클립 (시간 = 프레임 / 60). 선택하면 현재 무브에 클립 바인딩이 저장됩니다.'
+            }
             value={clip ? clip.name : ''}
-            onChange={(e) => setActiveClip(e.currentTarget.value || null)}
+            onChange={(e) => selectClipForActiveMove(e.currentTarget.value || null, setActiveClip)}
           >
             <option value="">Bind pose</option>
             {model.clips.map((c) => (
@@ -213,6 +223,25 @@ function RigControls() {
   );
 }
 
+/**
+ * Toolbar clip choice (Phase 4): writes the active move's `clipBinding` through the store (one undo
+ * step; "Bind pose" clears it) and keeps the toolbar clip in sync, so moves WITHOUT a binding keep
+ * following the last chosen clip exactly as before.
+ */
+export function selectClipForActiveMove(name: string | null, setActiveClip: (name: string | null) => void): void {
+  const st = useCombatStore.getState();
+  const move = selectActiveMove(st);
+  setActiveClip(name);
+  if (!move) return;
+  if (name) {
+    if (move.clipBinding?.clipName !== name) {
+      st.setClipBinding(move.id, move.clipBinding?.startTimeSec !== undefined ? { clipName: name, startTimeSec: move.clipBinding.startTimeSec } : { clipName: name });
+    }
+  } else if (move.clipBinding) {
+    st.clearClipBinding(move.id);
+  }
+}
+
 /** Loading / ready / error state of the imported model. */
 function ModelStatus() {
   const model = useModelStore((s) => s.model);
@@ -242,17 +271,17 @@ function ModelStatus() {
     tone = mode === 'custom' ? 'text-emerald-300' : 'text-slate-400';
     content = (
       <span className="truncate">
-        {model.fileName} · {bones} bones · {model.clips.length} clips{mode === 'custom' ? '' : ' (hidden)'}
+        {model.fileName} · {plural(bones, 'bone')} · {plural(model.clips.length, 'clip')}{mode === 'custom' ? '' : ' (hidden)'}
       </span>
     );
-    title = `${model.fileName}: ${model.bones.length} nodes (${bones} bones), ${model.clips.length} clips, scale ×${model.fitScale.toFixed(3)}`;
+    title = `${model.fileName}: ${plural(model.bones.length, 'node')} (${plural(bones, 'bone')}), ${plural(model.clips.length, 'clip')}, scale ×${model.fitScale.toFixed(3)}`;
   } else {
     content = <span className="truncate">Procedural mannequin · GLB 드래그 앤 드롭</span>;
     title = '.glb / .gltf 파일을 뷰포트에 끌어다 놓거나 GLB 버튼으로 불러오세요';
   }
   return (
     <div
-      className={`flex max-w-80 items-center gap-1 rounded border border-forge-700/70 bg-forge-950/70 px-1.5 py-0.5 text-[10px] ${tone}`}
+      className={`flex max-w-80 items-center gap-1 rounded border border-forge-700/70 bg-forge-950/70 px-1.5 py-0.5 text-[11px] ${tone}`}
       data-testid="viewport-model-status"
       data-status={status}
       role="status"
@@ -267,6 +296,7 @@ function ModelStatus() {
 export function ViewportToolbar() {
   const ui = useViewportUi();
   const moveHasRootMotion = hasRootMotion(useActiveMove());
+  const showHurtboxes = useLabStore((s) => s.showHurtboxes);
   return (
     <div className="absolute top-2 right-2 z-40 flex flex-col items-end gap-1.5">
       <div className="flex items-center gap-1.5">
@@ -305,6 +335,17 @@ export function ViewportToolbar() {
               </button>
             );
           })}
+          <button
+            type="button"
+            className={`btn btn-ghost btn-icon h-6 w-6 ${showHurtboxes ? 'btn-active' : 'text-slate-400'}`}
+            data-testid="viewport-toggle-hurtboxes"
+            aria-pressed={showHurtboxes}
+            aria-label="Show hurtboxes"
+            title={`Show hurtboxes: player body (low-profile windows reshape it) + dummy / weak points (${showHurtboxes ? 'on' : 'off'}). 클릭해 선택, 기즈모로 편집`}
+            onClick={() => useLabStore.getState().setDisplay({ showHurtboxes: !showHurtboxes })}
+          >
+            <Shield size={13} />
+          </button>
           <span className="mx-0.5 h-4 w-px bg-forge-700" aria-hidden />
           {FEEL_TOGGLES.map(({ key, label, testId, Icon }) => {
             const on = ui[key];

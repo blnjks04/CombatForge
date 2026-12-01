@@ -50,6 +50,11 @@ export const CUE_ENUM: Record<FeedbackCueType, string> = {
   sfx_swing: 'SfxSwing',
   sfx_impact: 'SfxImpact',
   vfx_spark: 'VfxSpark',
+  rumble: 'Rumble',
+  hit_flash: 'HitFlash',
+  screen_flash: 'ScreenFlash',
+  fov_kick: 'FovKick',
+  slow_mo: 'SlowMo',
 };
 export const cueTag = (type: FeedbackCueType) => `Combat.Cue.${CUE_ENUM[type]}`;
 
@@ -67,6 +72,8 @@ const WINDOW_TAG_COMMENTS: Record<FrameWindowType, string> = {
   attack_cancel: 'Move can be cancelled into the next attack',
   hyper_armor: 'Hyper armor: ignore hit stagger',
   iframe: 'Invulnerable: ignore incoming damage',
+  move_cancel: 'Move can be cancelled by locomotion input',
+  jump_cancel: 'Move can be cancelled into a jump',
 };
 
 /** Every tag the Python importer and the GAS C++ reference (always merged into DefaultGameplayTags.ini). */

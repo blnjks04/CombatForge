@@ -50,7 +50,7 @@ export function CodePreview({ file }: { file: ExportFile }) {
             return (
               <div key={n} className="flex whitespace-pre" style={{ height: LINE_H, lineHeight: `${LINE_H}px` }}>
                 <span
-                  className="sticky left-0 z-10 shrink-0 border-r border-forge-700 bg-forge-950 pr-3 pl-2 text-right text-forge-500 select-none"
+                  className="sticky left-0 z-10 shrink-0 border-r border-forge-700 bg-forge-950 pr-3 pl-2 text-right text-forge-400 select-none"
                   style={{ width: `${gutter + 2.5}ch` }}
                 >
                   {n}

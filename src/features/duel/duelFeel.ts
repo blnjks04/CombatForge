@@ -15,16 +15,26 @@
  *   after its shot. Reset to zeros on unmount.
  * Audio respects `useAudioSettings` (mute / volume) inside `playSfx`; voice limiting (B) keeps
  * Autoplay at 4× from piling up sounds.
+ *
+ * v3 (Phase 4-1): blocked / guard_break / reaction / charge events have their own sounds and
+ * trauma; 'cue' events (v3 cue kinds or trigger-based cues of the player's move) go through
+ * `applyDuelCue`: camera_shake / sfx_* as before, rumble (Gamepad vibrationActuator when present +
+ * on-screen indicator), screen_flash, hit_flash (victim), fov_kick (duelCueFx) and slow_mo
+ * (`setDuelTimeScale`, real ticks). Every v3 output is scaled by the project's FeelOptions
+ * (`resolveFeelOptions`); camera trauma by shakeScale (absent options = 1 = legacy).
  */
 import { useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
-import type { Vec3 } from '../../types/combat';
+import type { FeelOptions, Vec3 } from '../../types/combat';
+import { resolveFeelOptions } from '../../lib/hitFeel';
+import { useCombatStore } from '../../store/useCombatStore';
 import { useHelpStore } from '../../components/ui/useHelpHotkey';
 import { playSfx, resumeAudio, type SfxKind } from '../feel/audioSynth';
 import { smoothNoise } from '../feel/cameraShake';
 import { duelCameraOffset } from './duelCamera';
-import { type DuelEvent, subscribeDuelEvents } from './duelEvents';
-import { pauseDuel, useDuelStore } from './duelRuntime';
+import { type DuelCuePayload, type DuelEvent, subscribeDuelEvents } from './duelEvents';
+import { pauseDuel, setDuelTimeScale, useDuelStore } from './duelRuntime';
+import { duelCueFx, resetDuelCueFx, triggerFx } from './duelCueFx';
 
 export interface DuelFeelResponse {
   sfx: { kind: SfxKind; intensity: number; pitch: number } | null;
@@ -35,7 +45,7 @@ export interface DuelFeelResponse {
 const clamp01 = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
 
 /** Sound + camera trauma for one duel event (pure). */
-export function mapDuelEventToFeel(e: Pick<DuelEvent, 'type' | 'intensity' | 'actor'>): DuelFeelResponse {
+export function mapDuelEventToFeel(e: Pick<DuelEvent, 'type' | 'intensity' | 'actor'> & Pick<Partial<DuelEvent>, 'reaction'>): DuelFeelResponse {
   const i = clamp01(e.intensity);
   switch (e.type) {
     case 'swing':
@@ -58,6 +68,14 @@ export function mapDuelEventToFeel(e: Pick<DuelEvent, 'type' | 'intensity' | 'ac
       return { sfx: { kind: 'impact', intensity: 1, pitch: 0.7 }, trauma: 0.85 };
     case 'death':
       return { sfx: null, trauma: 0.7 };
+    case 'blocked':
+      return { sfx: { kind: 'parry', intensity: 0.45 + 0.35 * i, pitch: 0.7 }, trauma: 0.12 + 0.12 * i };
+    case 'guard_break':
+      return { sfx: { kind: 'impact', intensity: 0.95, pitch: 0.6 }, trauma: 0.6 };
+    case 'reaction':
+      return { sfx: null, trauma: e.reaction === 'knockdown' ? 0.35 : e.reaction === 'launch' ? 0.28 : e.reaction === 'stagger' ? 0.2 : 0 };
+    case 'charge':
+      return { sfx: { kind: 'swing', intensity: 0.3 + 0.5 * i, pitch: 0.6 + 0.4 * i }, trauma: 0.05 * i };
     default:
       return { sfx: null, trauma: 0 };
   }
@@ -112,11 +130,82 @@ export function createDuelShake(seed = 1): DuelShake {
 /** The live arena shake (one Duel tab at a time). */
 export const duelShake = createDuelShake();
 
-/** Plays the sound and adds the trauma of one live event. */
-export function applyDuelFeel(e: DuelEvent): void {
+/** Plays the sound and adds the trauma of one live event (v3: cue events → `applyDuelCue`). */
+export function applyDuelFeel(e: DuelEvent, opts: FeelOptions = resolveFeelOptions(useCombatStore.getState().project)): void {
+  if (e.type === 'cue') {
+    if (e.cue) applyDuelCue(e.cue, opts);
+    return;
+  }
   const r = mapDuelEventToFeel(e);
   if (r.sfx) playSfx(r.sfx.kind, { intensity: r.sfx.intensity, pitch: r.sfx.pitch });
-  duelShake.add(r.trauma);
+  duelShake.add(r.trauma * opts.shakeScale);
+}
+
+const DEFAULT_CUE_FRAMES: Record<string, number> = { rumble: 12, screen_flash: 8, hit_flash: 6, fov_kick: 14, slow_mo: 20, camera_shake: 8 };
+
+/** Vibrates every connected gamepad that supports it (no-op otherwise). */
+function rumblePads(magnitude: number, durMs: number): void {
+  const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { getGamepads?: () => (Gamepad | null)[] }) : null;
+  for (const pad of nav?.getGamepads?.() ?? []) {
+    const act = (pad as (Gamepad & { vibrationActuator?: { playEffect?: (t: string, p: object) => Promise<unknown> } }) | null)?.vibrationActuator;
+    act?.playEffect?.('dual-rumble', { duration: durMs, strongMagnitude: magnitude, weakMagnitude: magnitude * 0.6 })?.catch?.(() => undefined);
+  }
+}
+
+/** One v3 feedback cue fired by the player's move, scaled by FeelOptions. */
+export function applyDuelCue(c: DuelCuePayload, opts: FeelOptions): void {
+  const i = Math.max(0, Number.isFinite(c.intensity) ? c.intensity : 0);
+  const frames = c.durationFrames && c.durationFrames > 0 ? c.durationFrames : (DEFAULT_CUE_FRAMES[c.type] ?? 8);
+  switch (c.type) {
+    case 'camera_shake':
+      duelShake.add(Math.min(1, 0.5 * i) * opts.shakeScale);
+      return;
+    case 'sfx_swing':
+      playSfx('swing', { intensity: Math.min(1, i), pitch: c.pitch ?? 1 });
+      return;
+    case 'sfx_impact':
+      playSfx('impact', { intensity: Math.min(1, i), pitch: c.pitch ?? 1 });
+      return;
+    case 'rumble': {
+      const m = Math.min(1, i * opts.rumbleScale);
+      if (m <= 0) return;
+      triggerFx(duelCueFx.rumble, m, frames);
+      duelCueFx.counts.rumble++;
+      rumblePads(m, (frames * 1000) / 60);
+      return;
+    }
+    case 'screen_flash': {
+      const o = Math.min(1, i * opts.flashScale);
+      if (o <= 0) return;
+      triggerFx(duelCueFx.flash, o, frames, c.color ?? '#ffffff');
+      duelCueFx.counts.screen_flash++;
+      return;
+    }
+    case 'hit_flash': {
+      const o = Math.min(1, i * opts.flashScale);
+      if (o <= 0) return;
+      triggerFx(duelCueFx.hitFlash, o, frames, c.color ?? '#ffffff');
+      duelCueFx.counts.hit_flash++;
+      return;
+    }
+    case 'fov_kick': {
+      const deg = (c.fovDeg ?? 6 * i) * opts.shakeScale;
+      if (!deg) return;
+      triggerFx(duelCueFx.fov, deg, frames);
+      duelCueFx.counts.fov_kick++;
+      return;
+    }
+    case 'slow_mo': {
+      const ts = Math.min(1, Math.max(0.05, c.timeScale ?? 0.3));
+      const scaled = 1 - (1 - ts) * Math.max(0, Math.min(1, opts.slowMoScale));
+      if (scaled >= 1) return;
+      setDuelTimeScale(scaled, frames);
+      duelCueFx.counts.slow_mo++;
+      return;
+    }
+    default:
+      return;
+  }
 }
 
 /**
@@ -126,7 +215,7 @@ export function applyDuelFeel(e: DuelEvent): void {
  */
 export function useDuelFeel(): void {
   useEffect(() => {
-    const off = subscribeDuelEvents(applyDuelFeel);
+    const off = subscribeDuelEvents((e) => applyDuelFeel(e));
     const resume = () => void resumeAudio();
     window.addEventListener('pointerdown', resume, true);
     window.addEventListener('keydown', resume, true);
@@ -139,6 +228,7 @@ export function useDuelFeel(): void {
       window.removeEventListener('pointerdown', resume, true);
       window.removeEventListener('keydown', resume, true);
       duelShake.reset();
+      resetDuelCueFx();
     };
   }, []);
 }

@@ -27,9 +27,9 @@ function v1Json(): string {
 describe('Phase 3-0 contract: schema v2 & migration', () => {
   beforeEach(() => resetCombatStore());
 
-  it('schema version is 2', () => {
-    expect(PROJECT_SCHEMA_VERSION).toBe(2);
-    expect(createDefaultProject().version).toBe(2);
+  it('schema version is 3 (Phase 4 bumped it; was 2 in Phase 3)', () => {
+    expect(PROJECT_SCHEMA_VERSION).toBe(3);
+    expect(createDefaultProject().version).toBe(3);
   });
 
   it('migrates v1 files: keeps data, injects safe defaults, reports migratedFrom', () => {
@@ -37,7 +37,7 @@ describe('Phase 3-0 contract: schema v2 & migration', () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.migratedFrom).toBe(1);
-    expect(res.project.version).toBe(2);
+    expect(res.project.version).toBe(PROJECT_SCHEMA_VERSION);
     const original = createDefaultProject();
     const m0 = original.weapons[0].moves[0];
     const mm = res.project.weapons[0].moves[0];

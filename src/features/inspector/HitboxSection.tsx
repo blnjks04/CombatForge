@@ -5,8 +5,8 @@ import { HITBOX_SHAPES, HITBOX_SHAPE_LABELS } from '../../lib/constants';
 import { computeHitDamage, computeHitPoise, getAttachBone, isFrameInRange, rangeLength } from '../../lib/combatMath';
 import { useCombatStore } from '../../store/useCombatStore';
 import type { EnemyProfile, HitboxShape, HitboxVolume, MoveData, PlayerStats, Vec3 } from '../../types/combat';
-import { convertHitboxScale, editRangeEdge, fmt } from './inspectorLogic';
-import { MiniNumberInput, Section, SliderRow } from './ui';
+import { convertHitboxScale, fmt } from './inspectorLogic';
+import { RangeInputs, Section, SliderRow } from './ui';
 import { useAttachBoneOptions, useModelStore } from '../viewport3d/modelStore';
 import { markSelected } from '../timeline/selectionFocus';
 
@@ -77,7 +77,7 @@ export function HitboxSection({
                   f{h.startFrame}–{h.endFrame}
                 </span>
                 <button
-                  className="btn btn-ghost btn-icon h-5 w-5"
+                  className="btn btn-ghost btn-icon h-6 w-6"
                   title="히트박스 복제"
                   aria-label={`Duplicate ${h.name}`}
                   data-testid={`btn-duplicate-hitbox-${h.id}`}
@@ -89,7 +89,7 @@ export function HitboxSection({
                   <Copy className="h-3 w-3" />
                 </button>
                 <button
-                  className="btn btn-ghost btn-icon h-5 w-5 hover:text-red-300"
+                  className="btn btn-ghost btn-icon h-6 w-6 hover:text-red-300"
                   title="히트박스 삭제"
                   aria-label={`Delete ${h.name}`}
                   data-testid={`btn-delete-hitbox-${h.id}`}
@@ -151,7 +151,7 @@ function HitboxEditor({
 
   return (
     <div className="mt-1 space-y-2 rounded border border-forge-700 bg-forge-850 p-2" data-testid="hitbox-editor">
-      <div className="grid grid-cols-[1fr_92px] gap-2">
+      <div className="grid grid-cols-[1fr_104px] gap-2">
         <div className="flex min-w-0 flex-col gap-1">
           <label className="label" htmlFor={`hb-name-${hb.id}`}>
             Name
@@ -190,22 +190,13 @@ function HitboxEditor({
         <div className="flex flex-col gap-1">
           <span className="label">Frames</span>
           <div className="flex items-center gap-1">
-            <MiniNumberInput
-              ariaLabel="Hitbox start frame"
-              testId="input-hitbox-start"
-              value={hb.startFrame}
-              min={0}
-              max={move.totalFrames - 1}
-              onChange={(v) => v !== null && update(editRangeEdge(hb, 'start', v, move.totalFrames), 'start')}
-            />
-            <span className="text-[10px] text-forge-400">–</span>
-            <MiniNumberInput
-              ariaLabel="Hitbox end frame"
-              testId="input-hitbox-end"
-              value={hb.endFrame}
-              min={0}
-              max={move.totalFrames - 1}
-              onChange={(v) => v !== null && update(editRangeEdge(hb, 'end', v, move.totalFrames), 'end')}
+            <RangeInputs
+              label="Hitbox"
+              range={hb}
+              totalFrames={move.totalFrames}
+              startTestId="input-hitbox-start"
+              endTestId="input-hitbox-end"
+              onChange={(r) => update(r, 'range')}
             />
             <span className="num text-[10px] text-forge-300">{rangeLength(hb)}f</span>
           </div>
@@ -214,7 +205,7 @@ function HitboxEditor({
           <div className="text-[9.5px] font-semibold tracking-wider text-forge-300 uppercase">Per hit</div>
           <div className="num text-xs font-semibold">
             <span className="text-red-300">{fmt(dmg, 1)} dmg</span>
-            <span className="mx-1 text-forge-500">·</span>
+            <span className="mx-1 text-forge-400">·</span>
             <span className="text-fuchsia-300">{fmt(poise, 1)} poise</span>
           </div>
         </div>

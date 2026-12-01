@@ -88,7 +88,7 @@ function MoveNodeImpl({ data, selected }: NodeProps<MoveFlowNode>) {
         <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-slate-100" title={move.name}>{move.name}</span>
         {isRoot && (
           <span
-            className="rounded bg-forge-600 px-1 py-px text-[9px] font-semibold tracking-wide text-slate-200 uppercase"
+            className="rounded bg-forge-600 px-1 py-px text-[11px] font-semibold tracking-wide text-slate-200 uppercase"
             title="다른 모션에서 이어지지 않는 시작 모션"
           >
             Root
@@ -97,7 +97,7 @@ function MoveNodeImpl({ data, selected }: NodeProps<MoveFlowNode>) {
         {routeSteps.map((n) => (
           <span
             key={n}
-            className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-ember-500 px-1 text-[9px] font-bold text-white"
+            className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-ember-700 px-1 text-[11px] font-bold text-white"
             title={`선택된 루트의 ${n}번째 단계`}
           >
             {n}

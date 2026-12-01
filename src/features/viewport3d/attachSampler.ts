@@ -6,15 +6,16 @@
  * - custom mode: bones of a graph-only clone of the loaded model posed by its own
  *   TimelineClipPlayer with the active clip (frame / 60, clamped like the viewport).
  */
-import { type AnimationClip, Matrix4, type Object3D } from 'three';
+import { type AnimationClip, Matrix4, type Object3D, type Vector3 } from 'three';
 import type { HitboxVolume, MoveData } from '../../types/combat';
 import { getAttachBone } from '../../lib/combatMath';
 import { ROOT_BONE } from '../../lib/constants';
+import { clipTimeForMove, hasAnimWarp, poseFrameAt } from './animTime';
 import { TimelineClipPlayer } from './clipPlayer';
 import type { AttachFrameAt } from './collision';
 import { rigidMatrix } from './gizmoMath';
 import { cloneWithRestPose } from './modelLoader';
-import { getActiveClip, type LoadedModel, type ModelState, selectUsesCustomRig } from './modelStore';
+import { getMoveClip, type LoadedModel, type ModelState, selectUsesCustomRig } from './modelStore';
 import { computePose, getMotionTiming } from './pose';
 import { getProceduralSocketMatrix, isProceduralSocket } from './proceduralSockets';
 
@@ -37,16 +38,34 @@ class BoneSampler {
   }
 
   /** Rigid world matrix of `node` (character-root space: the model wrapper sits at the root). */
-  frameAt(clip: AnimationClip | null, frame: number, node: Object3D): Matrix4 {
-    this.player.update(clip, frame);
-    this.root.updateMatrixWorld(true);
+  frameAt(clip: AnimationClip | null, frame: number, node: Object3D, timeSec?: number): Matrix4 {
+    this.pose(clip, frame, timeSec);
     return rigidMatrix(node.matrixWorld, new Matrix4());
+  }
+
+  /** Poses the clone at (clip, frame / time) and updates its world matrices. */
+  pose(clip: AnimationClip | null, frame: number, timeSec?: number): void {
+    this.player.update(clip, frame, timeSec);
+    this.root.updateMatrixWorld(true);
+  }
+
+  /** World position (character-root space) of a node after `pose()`. */
+  worldPosition(node: Object3D, out: Vector3): Vector3 {
+    return out.setFromMatrixPosition(node.matrixWorld);
+  }
+
+  /** Every node of the clone (for "did the pose change" checks). */
+  allNodes(): Object3D[] {
+    const out: Object3D[] = [];
+    this.root.traverse((o) => void out.push(o));
+    return out;
   }
 }
 
 const samplers = new WeakMap<LoadedModel, BoneSampler>();
 
-function getSampler(model: LoadedModel): BoneSampler {
+/** Graph-only posable clone of the loaded model (shared, cached per model). */
+export function getSampler(model: LoadedModel): BoneSampler {
   let s = samplers.get(model);
   if (!s) {
     s = new BoneSampler(model);
@@ -67,11 +86,14 @@ export function createAttachFrames(
 
   if (selectUsesCustomRig(rig) && rig.model) {
     const sampler = getSampler(rig.model);
-    const clip = getActiveClip(rig);
+    // Phase 4: the move's bound clip (fallback: toolbar clip) and its anim-speed warped time.
+    const clip = getMoveClip(rig, move);
+    const warped = hasAnimWarp(move) || !!move.clipBinding;
     return (hb) => {
       const bone = getAttachBone(hb);
       const node = bone === ROOT_BONE ? null : sampler.node(bone);
-      return node ? (frame) => sampler.frameAt(clip, frame, node) : undefined;
+      if (!node) return undefined;
+      return (frame) => sampler.frameAt(clip, frame, node, warped && clip ? clipTimeForMove(move, frame, clip.duration) : undefined);
     };
   }
 
@@ -79,6 +101,6 @@ export function createAttachFrames(
   return (hb) => {
     const bone = getAttachBone(hb);
     if (!isProceduralSocket(bone)) return undefined;
-    return (frame) => getProceduralSocketMatrix(computePose(move, frame, timing), bone);
+    return (frame) => getProceduralSocketMatrix(computePose(move, poseFrameAt(move, frame), timing), bone);
   };
 }

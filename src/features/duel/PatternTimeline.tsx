@@ -135,7 +135,7 @@ export function PatternTimeline({ pattern: p, enemyId, live = false }: PatternTi
   return (
     <div className="select-none" data-testid={`pattern-timeline-${p.id}`}>
       {/* ruler */}
-      <div className="relative h-4 text-[9px] text-forge-400" data-testid="pattern-ruler">
+      <div className="relative h-4 text-[11px] text-forge-400" data-testid="pattern-ruler">
         {ticks.map((f) => (
           <div key={f} className="absolute top-0 h-full" style={{ left: pct(f, total) }}>
             <div className="h-1.5 w-px bg-forge-500" />
@@ -151,7 +151,7 @@ export function PatternTimeline({ pattern: p, enemyId, live = false }: PatternTi
             .map((sg) => (
               <div
                 key={sg.key}
-                className="absolute top-0 flex h-full items-center justify-center overflow-hidden text-[9px] font-semibold tracking-wide whitespace-nowrap"
+                className="absolute top-0 flex h-full items-center justify-center overflow-hidden text-[11px] font-semibold tracking-wide whitespace-nowrap"
                 data-testid={`pattern-seg-${sg.key}`}
                 title={`${sg.label || 'Idle tail'}: f${sg.s}–${sg.e} (${sg.e - sg.s + 1}f)`}
                 style={{
@@ -173,7 +173,7 @@ export function PatternTimeline({ pattern: p, enemyId, live = false }: PatternTi
         {/* parry row */}
         <div className="relative mt-1 h-4 rounded-sm bg-forge-950 ring-1 ring-forge-700">
           <div
-            className="absolute top-0 flex h-full items-center overflow-hidden rounded-sm text-[9px] font-semibold whitespace-nowrap"
+            className="absolute top-0 flex h-full items-center overflow-hidden rounded-sm text-[11px] font-semibold whitespace-nowrap"
             data-testid="pattern-parry-band"
             title={p.unguardable ? 'Unguardable: parry is impossible' : `Parry window f${p.parryStart}–${p.parryEnd}, perfect f${p.parryStart}–${pEnd}`}
             style={{
@@ -193,6 +193,17 @@ export function PatternTimeline({ pattern: p, enemyId, live = false }: PatternTi
             <span className={`relative px-1 ${p.unguardable ? 'line-through' : ''}`}>PARRY</span>
           </div>
         </div>
+        {p.trackUntilFrame !== undefined && (
+          <div
+            className="pointer-events-none absolute -top-1 bottom-0 border-l-2 border-dashed border-emerald-300"
+            data-testid="pattern-track-marker"
+            data-frame={p.trackUntilFrame}
+            title={`Tracking stops after f${p.trackUntilFrame} (sidestep after this frame to make it whiff)`}
+            style={{ left: pct(p.trackUntilFrame + 1, total) }}
+          >
+            <span className="absolute -top-3 left-0.5 text-[11px] font-semibold whitespace-nowrap text-emerald-300">TRACK</span>
+          </div>
+        )}
         {live && <LivePlayhead patternId={p.id} total={total} />}
         {editable &&
           HANDLES.map((h) => {

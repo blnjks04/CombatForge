@@ -21,6 +21,9 @@ interface ErrorBoundaryState {
 /**
  * Keeps a crash inside one panel: the rest of the app stays usable. The fallback shows the
  * error, a "Retry" button (re-mounts the subtree) and "Reset project to sample".
+ * While the fallback is shown, any change of the project (undo / redo, preset, file load, an
+ * edit in another panel) retries automatically, so fixing the bad data elsewhere brings the
+ * panel back without a click. A retry that crashes again just shows the fallback again.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { error: null, attempt: 0 };
@@ -29,12 +32,33 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return { error };
   }
 
+  private unsubscribe: (() => void) | null = null;
+
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error(`[CombatForge] "${this.props.name}" panel crashed:`, error, info.componentStack);
+    this.watchProject();
+  }
+
+  componentWillUnmount(): void {
+    this.stopWatching();
+  }
+
+  /** Auto-retry on the next project change (e.g. Ctrl+Z that removes the bad data). */
+  private watchProject() {
+    if (this.unsubscribe) return;
+    this.unsubscribe = useCombatStore.subscribe((s, prev) => {
+      if (s.project !== prev.project) this.retry();
+    });
+  }
+
+  private stopWatching() {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
   }
 
   private retry = () => {
-    this.setState((s) => ({ error: null, attempt: s.attempt + 1 }));
+    this.stopWatching();
+    this.setState((s) => (s.error ? { error: null, attempt: s.attempt + 1 } : null));
   };
 
   private resetProject = () => {

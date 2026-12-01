@@ -34,8 +34,9 @@ const isLetter = (e: KeyboardEvent, letter: string) =>
  *
  * Global: Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, Ctrl+S save file, Ctrl+O open file.
  * Studio tab: Space play/pause, , / . step (Shift = 10), Home / End, Delete / Backspace
- * remove the focused selection (most recently selected cue / root-motion segment, else window,
- * else hitbox; see selectionFocus.ts), Escape deselect.
+ * remove the focused selection (most recently selected cue / root-motion / anim-speed segment /
+ * hurtbox window, else window, else hitbox; see selectionFocus.ts), Escape deselect.
+ * Mouse: Alt + drag a range edge on the timeline = ripple edit (rangeDrag.ts startRippleDrag).
  */
 export function useTimelineHotkeys(): void {
   usePlaybackClock();
@@ -106,11 +107,20 @@ export function useTimelineHotkeys(): void {
           return;
         }
         case 'Escape':
-          if (s.selectedWindowId || s.selectedHitboxId || s.selectedRootMotionId || s.selectedCueId) {
+          if (
+            s.selectedWindowId ||
+            s.selectedHitboxId ||
+            s.selectedRootMotionId ||
+            s.selectedCueId ||
+            s.selectedAnimSpeedId ||
+            s.selectedHurtboxWindowId
+          ) {
             s.selectWindow(null);
             s.selectHitbox(null);
             s.selectRootMotion(null);
             s.selectCue(null);
+            s.selectAnimSpeed(null);
+            s.selectHurtboxWindow(null);
           }
           return;
         default:

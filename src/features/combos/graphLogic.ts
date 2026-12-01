@@ -1,5 +1,8 @@
 import { findLink, getLinkStartFrame, getRootMoves } from '../../lib/combatMath';
-import type { ComboInput, MoveData, WeaponArchetype } from '../../types/combat';
+import { CANCEL_CONDITION_META, INPUT_DIRECTION_META } from '../../lib/constants';
+import { computeRealTime, predictContacts, type ContactEvent } from '../../lib/feelTimeline';
+import { classifyLink, type LinkClassification } from '../../lib/frameAdvantage';
+import type { ComboInput, ComboLink, FeelOptions, MoveData, WeaponArchetype } from '../../types/combat';
 
 export interface XY {
   x: number;
@@ -187,4 +190,125 @@ export function poiseBreakStep(stepPoise: number[], maxPoise: number | undefined
     if (sum >= maxPoise) return i;
   }
   return null;
+}
+
+// ----------------------------------------------------------------------------- v3: link feel
+
+export interface LinkBadge {
+  kind: LinkClassification['kind'];
+  /** "TRUE COMBO", "LINK · GAP 3f", "MOVE LINK", "UNREACHABLE", "NO STUN DATA" (+ " · ON HIT ONLY"). */
+  label: string;
+  /** Korean explanation for tooltips. */
+  reason: string;
+  onlyOnHit: boolean;
+  gapFrames: number | null;
+  color: string;
+}
+
+const KIND_COLOR: Record<LinkClassification['kind'], string> = {
+  true_combo: '#22c55e',
+  link_gap: '#f59e0b',
+  /** neutral: a movement / cancel link (dodge → attack, attack → dodge) is neither a combo nor broken */
+  no_hit: '#cbd5e1',
+  unreachable: '#ef4444',
+  /** readable grey (≥ 4.5:1 on the dark panels; slate-500 was 3.4:1) */
+  unknown: '#94a3b8',
+};
+
+/** Real contacts for `linkBadge` (absent / null / empty = the geometry-free prediction). */
+export interface LinkBadgeContacts {
+  /** e.g. the Studio's geometry contacts when the source is the active move (agrees with the inspector badges). */
+  source?: readonly ContactEvent[] | null;
+  target?: readonly ContactEvent[] | null;
+}
+
+/**
+ * UI wording of `classifyLink` (frameAdvantage) for a source → link → target step. `contacts` swaps the
+ * predicted contact frames for real ones (the Balance Sim and the validator never pass any).
+ */
+export function linkBadge(source: MoveData, link: ComboLink, target: MoveData, feel?: FeelOptions | null, contacts?: LinkBadgeContacts): LinkBadge {
+  const c = classifyLink(source, link, target, { feel, sourceContacts: contacts?.source ?? undefined, targetContacts: contacts?.target ?? undefined });
+  const base =
+    c.kind === 'true_combo'
+      ? 'TRUE COMBO'
+      : c.kind === 'link_gap'
+        ? `LINK · GAP ${c.gapFrames}f`
+        : c.kind === 'no_hit'
+          ? 'MOVE LINK'
+          : c.kind === 'unreachable'
+            ? 'UNREACHABLE'
+            : 'NO STUN DATA';
+  const reason =
+    c.kind === 'unknown'
+      ? `${c.reason}. 선행 기술의 Hit reaction을 켜면 진짜 콤보 여부를 판정합니다.`
+      : c.kind === 'link_gap'
+        ? `${c.reason}: 상대가 경직에서 풀린 뒤 ${c.gapFrames}f 후에 적중 (끊김).`
+        : c.reason;
+  return {
+    kind: c.kind,
+    label: base + (c.onlyOnHit ? ' · ON HIT ONLY' : ''),
+    reason: c.onlyOnHit ? `${reason} 적중했을 때만 이어집니다 (헛치면 불가).` : reason,
+    onlyOnHit: c.onlyOnHit,
+    gapFrames: c.gapFrames,
+    color: KIND_COLOR[c.kind],
+  };
+}
+
+/** Compact edge tag: condition short + direction glyph, e.g. "HIT ↑" (empty for legacy links). */
+export function linkTags(link: Pick<ComboLink, 'condition' | 'direction' | 'blendFrames'>): string {
+  const parts: string[] = [];
+  if (link.direction && link.direction !== 'any') parts.push(INPUT_DIRECTION_META[link.direction].short);
+  if (link.condition && link.condition !== 'always') parts.push(CANCEL_CONDITION_META[link.condition].short);
+  return parts.join(' ');
+}
+
+export interface RouteFeelStep {
+  /** Real 60 Hz ticks this step occupies (hitstop / slow-mo included) until the transition. */
+  realTicks: number;
+  /** Extra ticks from the attacker hitstop (`MoveRealTime.hitstopTicks`). */
+  hitstopTicks: number;
+  /** Extra ticks from slow_mo cues (`MoveRealTime.slowMoTicks`); realTicks = framesUsed + hitstopTicks + slowMoTicks. */
+  slowMoTicks: number;
+  /** Classification of the link into the NEXT step (null for the last step / broken link). */
+  next: LinkBadge | null;
+}
+
+/**
+ * Per-step real time and link classification of a route. A step that transitions at source
+ * frame c plays frames 0..c−1: its real length is the first tick of the feel timeline that shows
+ * frame c (= the move's real end when the link waits for the whole move): `computeRealTime`, the
+ * same figure as the Studio readout and the Balance Sim real DPS.
+ */
+export function computeRouteFeel(
+  weapon: WeaponArchetype,
+  moveIds: string[],
+  feel?: FeelOptions | null,
+): { steps: RouteFeelStep[]; totalRealTicks: number; totalHitstopTicks: number; totalSlowMoTicks: number } {
+  const byId = new Map(weapon.moves.map((m) => [m.id, m]));
+  const steps: RouteFeelStep[] = [];
+  for (let i = 0; i < moveIds.length; i++) {
+    const move = byId.get(moveIds[i]);
+    if (!move) {
+      steps.push({ realTicks: 0, hitstopTicks: 0, slowMoTicks: 0, next: null });
+      continue;
+    }
+    const nextMove = i + 1 < moveIds.length ? byId.get(moveIds[i + 1]) : undefined;
+    const link = nextMove ? findLink(move, nextMove.id) : undefined;
+    const total = Math.max(1, Math.round(move.totalFrames));
+    const used = link ? Math.min(total, getLinkStartFrame(move, link)) : total;
+    const rt = computeRealTime(move, predictContacts(move), { feel, untilFrame: used });
+    steps.push({
+      realTicks: rt.realTicks,
+      hitstopTicks: rt.hitstopTicks,
+      slowMoTicks: rt.slowMoTicks,
+      next: link && nextMove ? linkBadge(move, link, nextMove, feel) : null,
+    });
+  }
+  const totalRealTicks = steps.reduce((s, x) => s + x.realTicks, 0);
+  return {
+    steps,
+    totalRealTicks,
+    totalHitstopTicks: steps.reduce((s, x) => s + x.hitstopTicks, 0),
+    totalSlowMoTicks: steps.reduce((s, x) => s + x.slowMoTicks, 0),
+  };
 }

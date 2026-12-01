@@ -1,10 +1,11 @@
 import { MarkerType } from '@xyflow/react';
 import { COMBO_INPUT_META } from '../../lib/constants';
 import { computeMoveOutput, getLinkStartFrame, getRootMoves, type DamageContext } from '../../lib/combatMath';
-import type { WeaponArchetype } from '../../types/combat';
+import { resolveFeelOptions } from '../../lib/hitFeel';
+import type { FeelOptions, WeaponArchetype } from '../../types/combat';
 import type { ComboFlowEdge } from './ComboEdge';
 import type { MoveFlowNode } from './MoveNode';
-import { nodePosition, routeLinkIds, routeStepNumbers } from './graphLogic';
+import { linkBadge, linkTags, nodePosition, routeLinkIds, routeStepNumbers } from './graphLogic';
 
 export interface FlowModelOptions {
   activeMoveId: string | null;
@@ -13,6 +14,8 @@ export interface FlowModelOptions {
   measured: Record<string, { width: number; height: number }>;
   ctx: DamageContext;
   onSelectEdge: (linkId: string) => void;
+  /** Project feel options (hitstop scale) used for the link classification. */
+  feel?: FeelOptions | null;
 }
 
 /** Store -> React Flow nodes (derived every render; the store is the single source of truth). */
@@ -49,6 +52,8 @@ export function buildFlowEdges(weapon: WeaponArchetype, o: FlowModelOptions): Co
     }
   const pairSeen = new Map<string, number>();
   const edges: ComboFlowEdge[] = [];
+  const byId = new Map(weapon.moves.map((m) => [m.id, m]));
+  const feel = resolveFeelOptions({ feelOptions: o.feel ?? undefined });
   for (const m of weapon.moves) {
     for (const link of m.nextCombos) {
       if (!moveIds.has(link.targetMoveId)) continue;
@@ -75,6 +80,8 @@ export function buildFlowEdges(weapon: WeaponArchetype, o: FlowModelOptions): Co
           parallelIndex: idx,
           parallelCount: pairCount.get(k) ?? 1,
           onSelect: o.onSelectEdge,
+          tags: linkTags(link),
+          badge: linkBadge(m, link, byId.get(link.targetMoveId)!, feel),
         },
       });
     }

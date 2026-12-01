@@ -17,7 +17,9 @@ export const MAX_TOTAL_FRAMES = 600;
  * - windows that start after the new last frame are dropped,
  * - when the move GROWS, windows anchored to the old last frame (e.g. recovery,
  *   cancel windows "until the end") are extended to the new last frame,
- * - explicit combo-link cancel overrides are clamped to [1, total].
+ * - explicit combo-link cancel overrides are clamped to [1, total],
+ * - v3 ranges (anim speed, hurtbox windows, charge hold frame, tracking / warp frames) are clamped
+ *   into [0, total-1] (root motion and cues keep their pre-v3 behaviour: untouched).
  * Mutates `move` in place (use inside `mutateMove` / immer `produce`).
  */
 export function applyTotalFrames(move: MoveData, nextTotal: number): void {
@@ -47,5 +49,19 @@ export function applyTotalFrames(move: MoveData, nextTotal: number): void {
 
   for (const l of move.nextCombos) {
     if (typeof l.cancelFrame === 'number') l.cancelFrame = clamp(Math.round(l.cancelFrame), 1, total);
+  }
+
+  // v3 ranges (only present when authored; absent fields are left untouched)
+  const clampRange = (r: { startFrame: number; endFrame: number }) => {
+    const start = clamp(Math.min(r.startFrame, r.endFrame), 0, newLast);
+    r.endFrame = clamp(Math.max(r.startFrame, r.endFrame), start, newLast);
+    r.startFrame = start;
+  };
+  move.animSpeed?.forEach(clampRange);
+  move.hurtboxWindows?.forEach(clampRange);
+  if (move.charge) move.charge.holdFrame = clamp(move.charge.holdFrame, 0, newLast);
+  if (move.targeting) {
+    move.targeting.trackUntilFrame = clamp(move.targeting.trackUntilFrame, 0, newLast);
+    if (move.targeting.warp) clampRange(move.targeting.warp);
   }
 }

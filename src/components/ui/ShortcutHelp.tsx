@@ -26,6 +26,12 @@ interface ShortcutGroup {
  *   Delete / Esc via `useTimelineHotkeys.ts` + `selectionFocus.ts`
  * - Duel Arena: `features/duel/useDuelControls.ts` (+ canvas pointer handlers in `DuelArenaTab.tsx`)
  * - Help / layout: `components/ui/useHelpHotkey.ts`, `components/ui/Splitter.tsx`
+ * - Phase 4: ripple `timeline/Tracks.tsx` maybeStartRipple (Alt + edge), phase −/+ `timeline/SelectionStrip.tsx`
+ *   PhaseQuickButtons + `inspector/MoveSections.tsx` PhaseButtons (Shift = ±5), cue delay drag `timeline/FeelTracks.tsx`,
+ *   Anim Speed / Hurtbox window lanes `timeline/ExtraTracks.tsx`, hurtbox click `viewport3d/scene/Hurtboxes.tsx`,
+ *   inspector gesture fields `inspector/TotalFramesField.tsx` / `ui.tsx` (Enter / Esc), Lab drawer Esc
+ *   `lab/LabDrawer.tsx`, Duel v3 keys + gamepad `duel/useDuelControls.ts` (mapDuelHoldKey / mapDuelMoveKey /
+ *   pollDuelGamepads). The hitstop-playback switch, preview fps and Lab toggle have buttons only (no key).
  */
 export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
@@ -38,6 +44,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: [['Ctrl', 'O']], action: '프로젝트 JSON 불러오기' },
       { keys: [['?']], action: '단축키 도움말 열기 / 닫기' },
       { keys: [['Esc']], action: '대화상자 닫기' },
+      { keys: [['←'], ['→'], ['Home'], ['End']], action: '메인 탭에 포커스가 있을 때: 탭 사이 이동 · Enter / Space로 전환' },
     ],
   },
   {
@@ -57,6 +64,24 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: [['Drag']], action: '블록: 이동 · 양 끝: 길이 조절' },
       { keys: [['Click']], action: 'Root Motion / Feedback Cues 빈 트랙: 구간 · 큐 추가' },
       { keys: [['Drag']], action: '루트 모션 구간 · 큐: 이동 (구간 양 끝: 길이 조절)' },
+      { keys: [['Alt', 'Drag']], action: '윈도우 · 히트박스 · 구간의 끝을 드래그: 리플 편집 (뒤쪽 전부 함께 밀고 당김)' },
+      { keys: [['Drag']], action: '적중 / 가드 / 헛침 큐(▼ ■ ○): 접촉 프레임 기준 지연(delay) 변경' },
+      { keys: [['Click']], action: 'Anim Speed / Hurtbox Win. 빈 트랙: 재생 속도 구간 · 허트박스 구간 추가' },
+      { keys: [['Delete']], action: '최근 선택한 Anim Speed 구간 / Hurtbox 구간 삭제' },
+      { keys: [['−'], ['+']], action: '하단 S / A / R 버튼: 선딜 · 판정 · 후딜 길이 ±1f (리플)' },
+      { keys: [['Tab'], ['Enter']], action: '키보드: 윈도우 · 히트박스 · 구간 · 큐 블록에 포커스 → Enter로 선택 (아래 입력란에서 범위 편집, Delete 삭제)' },
+    ],
+  },
+  {
+    title: 'Playback & Inspector',
+    scope: 'Studio 탭 (Phase 4) · 버튼 / 입력란',
+    items: [
+      { keys: [['Click']], action: 'Hitstop on/off: 히트스톱·슬로 모션 재생 ↔ 순수 프레임 재생 (단축키 없음)' },
+      { keys: [['Click']], action: 'Preview 60 / 30 / 20 · Drop %: 낮은 fps · 프레임 드랍으로 재생' },
+      { keys: [['Click'], ['Shift', 'Click']], action: '인스펙터 Startup / Active / Recovery − / +: 길이 ±1f · Shift = ±5f (리플)' },
+      { keys: [['Enter']], action: '인스펙터 숫자 입력(총 프레임 · 범위): 확정 (실행 취소 1단계)' },
+      { keys: [['Esc']], action: '인스펙터 숫자 입력 · 총 프레임 슬라이더: 편집 시작 전 값으로 복원' },
+      { keys: [['Esc']], action: 'Feel Lab 서랍 닫기 (툴바 플라스크 버튼으로 열기)' },
     ],
   },
   {
@@ -79,6 +104,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: [['Right drag']], action: '카메라 이동 (Pan)' },
       { keys: [['Wheel']], action: '줌' },
       { keys: [['Click']], action: '히트박스 선택 (선택하면 기즈모 표시)' },
+      { keys: [['Click']], action: '허트박스 선택 (Lab · Display에서 허트박스 표시 중, 기즈모로 편집)' },
       { keys: [['W']], action: '기즈모: 이동 (Move)' },
       { keys: [['E']], action: '기즈모: 회전 (Rotate)' },
       { keys: [['R']], action: '기즈모: 크기 (Scale)' },
@@ -92,9 +118,28 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: [['J'], ['LMB']], action: '약공격 (Light)' },
       { keys: [['K'], ['RMB']], action: '강공격 (Heavy)' },
+      { keys: [['Hold J'], ['Hold K']], action: '차지 공격: 누르고 있으면 차지, 떼면 공격 (차지 설정이 있는 기술 · 마우스 버튼도 동일)' },
       { keys: [['Space']], action: '회피 (Dodge)' },
       { keys: [['F'], ['Shift']], action: '패리 (Parry) · 정확한 타이밍은 F 권장' },
+      { keys: [['Hold L']], action: '가드 (Guard): 누르는 동안 막기 · 가드 경직 / 가드 브레이크 (player.guard 설정 시)' },
+      { keys: [['I']], action: '점프 (Jump)' },
+      { keys: [['W'], ['A'], ['S'], ['D']], action: '이동 · 방향 입력 (W = 적 방향, 방향 지정 링크)' },
+      { keys: [['Q'], ['R3']], action: '다음 타깃으로 락온 전환 (적이 2명 이상일 때 · 게임패드 R3)' },
       { keys: [['R']], action: '전투 리셋' },
+    ],
+  },
+  {
+    title: 'Duel Arena · Gamepad',
+    scope: '표준 매핑 게임패드 (자동 플레이 중에는 무시)',
+    items: [
+      { keys: [['L-stick']], action: '이동 · 방향 입력' },
+      { keys: [['X'], ['RB']], action: '약공격 (누르고 있으면 차지)' },
+      { keys: [['Y'], ['RT']], action: '강공격 (누르고 있으면 차지)' },
+      { keys: [['A']], action: '점프' },
+      { keys: [['B']], action: '회피' },
+      { keys: [['LT']], action: '패리' },
+      { keys: [['Hold LB']], action: '가드' },
+      { keys: [['R3']], action: '다음 타깃 (락온 전환)' },
     ],
   },
   {
@@ -104,6 +149,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: [['Drag']], action: '패널 크기 조절 (자동 저장)' },
       { keys: [['←'], ['→'], ['↑'], ['↓']], action: '포커스된 splitter 이동 (Shift = ×4)' },
       { keys: [['Double-click'], ['Enter']], action: '기본 크기로 초기화' },
+      { keys: [['Click']], action: 'splitter 위쪽 ‹ / › 버튼: 왼쪽 목록 · 인스펙터 숨기기 / 보이기 (좁은 화면용, 자동 저장)' },
     ],
   },
 ];
@@ -115,11 +161,11 @@ function Keys({ keys }: { keys: string[][] }) {
     <span className="flex flex-wrap items-center justify-end gap-1">
       {keys.map((chord, i) => (
         <Fragment key={i}>
-          {i > 0 && <span className="text-[10px] text-forge-400">/</span>}
+          {i > 0 && <span className="text-[11px] text-forge-400">/</span>}
           <span className="inline-flex items-center gap-0.5">
             {chord.map((k, j) => (
               <Fragment key={k}>
-                {j > 0 && <span className="text-[10px] text-forge-400">+</span>}
+                {j > 0 && <span className="text-[11px] text-forge-400">+</span>}
                 <kbd className="kbd">{k}</kbd>
               </Fragment>
             ))}

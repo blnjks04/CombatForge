@@ -13,6 +13,7 @@ import { buildGreatsword } from './greatsword';
 import { buildKatana } from './katana';
 import { buildTwinDaggers } from './twinDaggers';
 import { buildEnemies } from './enemies';
+import { buildFeelShowcaseProject } from './feelShowcase';
 
 export interface ProjectPreset {
   id: string;
@@ -61,6 +62,12 @@ export const PROJECT_PRESETS: ProjectPreset[] = [
     name: 'Twin Daggers Only',
     description: '쌍단검 1종 + 적 4종',
     build: () => assemble('Twin Daggers Study', [buildTwinDaggers()]),
+  },
+  {
+    id: 'feel_showcase',
+    name: 'Feel Showcase',
+    description: 'v3 타격감 예제 장검 1종 + 적 6종',
+    build: buildFeelShowcaseProject,
   },
   {
     id: 'blank_project',

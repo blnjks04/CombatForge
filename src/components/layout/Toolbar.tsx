@@ -1,10 +1,12 @@
-import { FolderOpen, Keyboard, Redo2, Save, Swords, Undo2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { TABS } from '../../lib/constants';
+import { FlaskConical, FolderOpen, History, Keyboard, Redo2, Save, Swords, Undo2 } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { TABS, type TabId } from '../../lib/constants';
 import { notify } from '../../lib/notify';
 import { PROJECT_PRESETS } from '../../data/presets/defaultPresets';
 import { selectCanRedo, selectCanUndo, useCombatStore } from '../../store/useCombatStore';
+import { useLabStore } from '../../store/useLabStore';
 import { useHelpStore } from '../ui/useHelpHotkey';
+import { mainPanelDomId, mainTabDomId } from './tabIds';
 
 function formatAgo(ts: number | null, now: number): string {
   if (!ts) return '저장 안 됨';
@@ -31,6 +33,8 @@ export function Toolbar() {
   const lastSavedAt = useCombatStore((s) => s.lastSavedAt);
   const helpOpen = useHelpStore((s) => s.open);
   const toggleHelp = useHelpStore((s) => s.toggle);
+  const labOpen = useLabStore((s) => s.labOpen);
+  const toggleLab = useLabStore((s) => s.toggleLab);
   const [presetId, setPresetId] = useState('');
   const [now, setNow] = useState(() => Date.now());
 
@@ -39,22 +43,49 @@ export function Toolbar() {
     return () => clearInterval(t);
   }, []);
 
+  // Tabs: roving tabindex, ←/→/Home/End move focus, Enter/Space activate (manual activation:
+  // switching mounts heavy panels such as the 3D viewports, so arrows alone do not switch).
+  const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
+  const [focusTab, setFocusTab] = useState<TabId | null>(null);
+  const rovingTab = focusTab ?? activeTab;
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, id: TabId) => {
+    const i = TABS.findIndex((t) => t.id === id);
+    let next: number | null = null;
+    if (e.key === 'ArrowRight') next = (i + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = TABS.length - 1;
+    else if (e.key === 'Enter' || e.key === ' ') {
+      // preventDefault also keeps the Studio Space (play) hotkey from firing.
+      e.preventDefault();
+      setActiveTab(id);
+      setFocusTab(null);
+      return;
+    }
+    if (next === null) return;
+    e.preventDefault(); // Home / End would otherwise jump the timeline playhead
+    const target = TABS[next].id;
+    setFocusTab(target);
+    tabRefs.current[target]?.focus();
+  };
+
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-forge-700 bg-forge-900 px-3 2xl:gap-3" data-testid="toolbar">
-      <div className="flex shrink-0 items-center gap-2 pr-1">
-        <div className="flex h-7 w-7 items-center justify-center rounded bg-ember-600/20 text-ember-400">
+    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-forge-700 bg-forge-900 px-2 xl:gap-2 xl:px-3 2xl:gap-3" data-testid="toolbar">
+      <div className="flex shrink-0 items-center gap-2 xl:pr-1">
+        <div className="flex h-7 w-7 items-center justify-center rounded bg-ember-600/20 text-ember-400" aria-hidden="true">
           <Swords className="h-4 w-4" />
         </div>
-        <div className="hidden leading-tight lg:block">
-          <div className="text-[13px] font-bold tracking-wide text-slate-100">
+        {/* Below 1280px only the logo shows; the name stays in the heading outline. */}
+        <div className="sr-only leading-tight xl:not-sr-only">
+          <h1 className="text-[13px] font-bold tracking-wide text-slate-100">
             CombatForge <span className="text-ember-400">3D</span>
-          </div>
-          <div className="hidden text-[10px] text-forge-300 2xl:block">Frame · Hitbox · Balance Studio</div>
+          </h1>
+          <div className="hidden text-[11px] text-forge-300 2xl:block">Frame · Hitbox · Balance Studio</div>
         </div>
       </div>
 
       <input
-        className="input w-32 shrink-0 2xl:w-44"
+        className="input w-28 shrink-0 xl:w-32 2xl:w-44"
         value={projectName}
         onChange={(e) => renameProject(e.target.value)}
         aria-label="Project name"
@@ -95,7 +126,7 @@ export function Toolbar() {
       </div>
 
       <select
-        className="input w-40 shrink-0 2xl:w-52"
+        className="input w-32 shrink-0 xl:w-40 2xl:w-52"
         value={presetId}
         data-testid="preset-select"
         aria-label="Load preset"
@@ -117,26 +148,67 @@ export function Toolbar() {
         ))}
       </select>
 
-      <nav className="ml-auto flex shrink-0 items-center gap-0.5 rounded-md border border-forge-700 bg-forge-950 p-0.5" role="tablist" aria-label="Main tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={activeTab === t.id}
-            data-testid={`tab-${t.id}`}
-            onClick={() => setActiveTab(t.id)}
-            className={`h-7 rounded px-2.5 text-xs font-semibold whitespace-nowrap transition-colors 2xl:px-3 ${
-              activeTab === t.id ? 'bg-ember-600 text-white shadow' : 'text-slate-300 hover:bg-forge-800 hover:text-slate-100'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <nav className="ml-auto shrink-0" aria-label="Main">
+        <div
+          className="flex items-center gap-0.5 rounded-md border border-forge-700 bg-forge-950 p-0.5"
+          role="tablist"
+          aria-label="Main tabs"
+          onBlur={(e) => {
+            // leaving the tab list: the roving tab stop goes back to the selected tab
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusTab(null);
+          }}
+        >
+          {TABS.map((t) => {
+            const selected = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                ref={(el) => {
+                  tabRefs.current[t.id] = el;
+                }}
+                type="button"
+                role="tab"
+                id={mainTabDomId(t.id)}
+                aria-selected={selected}
+                aria-controls={selected ? mainPanelDomId(t.id) : undefined}
+                tabIndex={rovingTab === t.id ? 0 : -1}
+                data-testid={`tab-${t.id}`}
+                onClick={() => {
+                  setActiveTab(t.id);
+                  setFocusTab(null);
+                }}
+                onKeyDown={(e) => onTabKeyDown(e, t.id)}
+                className={`h-7 rounded px-2 text-xs font-semibold whitespace-nowrap transition-colors xl:px-2.5 2xl:px-3 ${
+                  selected ? 'seg-active' : 'text-slate-300 hover:bg-forge-800 hover:text-slate-100'
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
-      <div className="w-24 shrink-0 truncate text-right text-[10px] text-forge-300 2xl:w-28" data-testid="autosave-status" title="프로젝트는 브라우저(localStorage)에 자동 저장됩니다">
-        {formatAgo(lastSavedAt, now)}
+      <div
+        className="flex w-6 shrink-0 items-center justify-center text-forge-300 xl:block xl:w-24 xl:truncate xl:text-right xl:text-[11px] 2xl:w-28"
+        data-testid="autosave-status"
+        title={`${formatAgo(lastSavedAt, now)} · 프로젝트는 브라우저(localStorage)에 자동 저장됩니다`}
+      >
+        <History className="h-3.5 w-3.5 xl:hidden" aria-hidden="true" />
+        <span className="sr-only xl:not-sr-only">{formatAgo(lastSavedAt, now)}</span>
       </div>
+
+      <button
+        type="button"
+        className={`btn btn-icon ${labOpen ? 'btn-active' : ''}`}
+        onClick={toggleLab}
+        title="Feel Lab: 테스트 조건 · A/B 비교 · 일괄 편집"
+        aria-label="Feel Lab"
+        aria-expanded={labOpen}
+        data-testid="btn-lab"
+      >
+        <FlaskConical className="h-3.5 w-3.5" />
+      </button>
 
       <button
         type="button"

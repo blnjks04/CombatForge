@@ -1,4 +1,8 @@
-# CombatForge 3D: Architecture & Worker Contract (Phase 0, frozen)
+# CombatForge 3D: Architecture & Contracts
+
+> Sections 1–10 were written as the per-phase worker contracts (Phase 0–3) and are kept as history: the ownership
+> tables, ports and "frozen" notes no longer apply. Data rules, store rules, test ids and helpers in them are still valid
+> unless §11 (Phase 4, schema v3, the current reference) says otherwise.
 
 A local web tool for 3D action-game combat design: frame windows, hitboxes, combo graphs,
 balance simulation and engine export (UE5 / Unity / Godot 4).
@@ -10,7 +14,7 @@ Zustand 5 + immer · three / @react-three/fiber 9 / @react-three/drei 10 · Rech
 ```
 npm run dev          # vite dev server (5173)
 npx tsc --noEmit     # type check (whole project, single tsconfig.json)
-npm run build        # tsc + vite build      (orchestrator only during Phase 1)
+npm run build        # tsc + vite build
 npm test             # vitest run  (src/**/*.test.ts(x), jsdom)
 npm run test:e2e     # playwright (e2e/), builds + previews on :4173
 ```
@@ -243,7 +247,8 @@ configs, other preset files, `e2e/`, `src/test/`. Phase 3-2: E (`integration-pol
 - Factories: `createRootMotionSegment`, `createFeedbackCue`, `createEnemyPattern`, `deriveFallbackPattern`.
 
 ### 10.3 Migration (`lib/projectIO.ts`)
-`PROJECT_SCHEMA_VERSION = 2`. A file with `version < 2` **or no version** is migrated by `migrateProjectV1toV2` (keeps every
+*(Superseded by schema v3, see §11.1: `PROJECT_SCHEMA_VERSION` is now 3 and v1 / v2 files are migrated to v3; the v1 → v2
+step below is still the first step of that migration.)* `PROJECT_SCHEMA_VERSION = 2` (Phase 3). A file with `version < 2` **or no version** is migrated by `migrateProjectV1toV2` (keeps every
 field; injects `attachBone:'root'`, `rootMotion:[]`, `feedbackCues:[]`, `patterns:[]`) and `ParseResult.migratedFrom` is set
 (the store toasts it on file load). v2 data is NOT modified (round-trip stable). LocalStorage (key
 `combatforge3d.project.v1`, unchanged) goes through the same path on boot.
@@ -339,3 +344,359 @@ A 5301, B 5302, C 5303, D 5304, E 5305 (F uses Playwright's 4173). Start dev ser
 `npx vite --port 53xx --strictPort --bypass-lock`; stop them when done. Don't run `npm run build` in 3-1.
 Vite 8 allows only one `vite preview` per project: a leftover preview blocks Playwright's own webServer on :4173,
 so manual previews (e.g. `scripts/screenshots.cjs` on 5306) must also pass `--bypass-lock` and be stopped afterwards.
+
+## 11. Phase 4 (schema v3): hit-feel tuning — reference
+
+Goal: one person can tune 손맛 / 타격감 (startup, active, recovery, cancels, hitstop, hit reaction, feedback) quickly and
+*feel* the result in the tool. **Engine export / import of the v3 data is not done yet**: the exporters compile, keep
+their pre-v3 output and tests, and ignore every v3 field.
+
+**Rules that still apply to every change**
+1. **Absent v3 field = pre-v3 behaviour, bit-identical.** Old projects, the four original presets and every pre-v3 test
+   keep their numbers; new behaviour only appears once the designer authors the new field (resolvers in §11.3 return the
+   legacy values). Frozen by e.g. `duel/duelEngine.legacy.test.ts` (recorded bot-fight hashes), the simulator and
+   viewport legacy tests.
+2. Every existing `data-testid` stays (E2E and unit tests rely on them; §11.8 lists the Phase 4 ones).
+3. No new npm dependencies, no dummy controls, feature components take no props (store-driven).
+4. UI language: English labels, Korean help text / tooltips / toasts. Same dark UI kit (§5).
+5. Every number shown for a move (inspector badges, timeline readout, Balance Sim, Combo route panel, Lab, validator,
+   Duel) goes through the shared libs below, so the tabs agree tick for tick (`src/test/frameRules.crosscheck.test.ts`
+   cross-checks `frameAdvantage` ⇔ `feelTimeline` ⇔ the Duel engine).
+
+*History.* Phase 4 was built in parallel in one working tree: 4-0 contracts (0a store / data, 0b pure libs), 4-1
+features (A playback + feel, B viewport, C inspector + combos, D duel, E sim + validator, L lab), 4-2 integration, 1 : N
+duel, Feel Showcase preset, frame-rule cross-check, accessibility / small-screen pass (U1–U3), 4-3 QA + docs. The
+per-worker ownership table, ports (54xx) and the interim API notes `docs/phase4-api-0a.md` / `-0b.md` were folded into
+this section afterwards; §§1, 8 and 10 are earlier-phase history.
+
+### 11.1 Data (v3) — `src/types/combat.ts`, defaults / limits `src/lib/feelDefaults.ts`
+
+`feelDefaults.ts` separates `LEGACY_*` (what resolvers return for an absent field: input buffer 10, Duel player hitstun 22 /
+blockstun 12), `NEW_*` (what the editor writes when a feature is switched on: `NEW_HITSTOP` freeze / slowScale 0.1 / shake
+0.04, `NEW_HIT_REACTION` flinch 16 / 10 / 0.35 m over 12 f ease_out, `NEW_CHARGE`, `NEW_TARGETING`, `NEW_WARP`, `NEW_GUARD`,
+`DEFAULT_FEEL_OPTIONS` all 1) and `FEEL_LIMITS` (clamp ranges for sanitizers, number fields and the validator, e.g.
+hitstop 0–60 f, slowScale 0.02–0.5, hitstun 0–180 f, input buffer 0–30 f, cue delay 0–60 f, feel scales 0–2).
+`DEFAULT_HUMAN_REACTION_FRAMES = 13`.
+
+| Field (all optional) | Absent = |
+|---|---|
+| `FrameWindow.type` `move_cancel` / `jump_cancel` (new rows, appended to `WINDOW_TYPES`) | — |
+| `FrameWindow.condition` / `ComboLink.condition`: `always \| on_hit \| on_whiff \| on_block` | `always` |
+| `ComboLink.blendFrames` (visual cross-fade only) / `direction` (`any \| neutral \| forward \| back \| left \| right`) | 0 / `any` |
+| `FeedbackCue.type` + `rumble`, `hit_flash`, `screen_flash`, `fov_kick`, `slow_mo`; `trigger` (`frame \| on_hit \| on_whiff \| on_block`), `delayFrames`, `hitboxId` filter, `timeScale`, `fovDeg`, `color` | `frame`, delay 0 |
+| `MoveData.hitstop: {attackerFrames, victimFrames, mode: freeze\|slow, slowScale, shakeAmplitude, attackerShakeAmplitude}` | both = `hitstopFrames`, freeze, no shake |
+| `MoveData.hitReaction: {type: none\|flinch\|stagger\|launch\|knockdown, hitstunFrames, blockstunFrames, knockbackMeters, knockbackFrames, knockbackEasing, launchHeightMeters, guardStaminaDamage}` | no stun (advantage unknown), old `move.knockback` recoil |
+| `MoveData.animSpeed[]` `{startFrame,endFrame,rate}`, `clipBinding {clipName, startTimeSec?}` | source time = frame / 60 |
+| `MoveData.charge`, `inputBufferFrames`, `targeting {turnRateDegPerSec, trackUntilFrame, warp?}`, `hurtboxWindows[]` | no charge, buffer 10, no tracking, body unchanged |
+| `EnemyProfile.hurtboxes[]`, `CombatProject.playerHurtboxes[]` (`HurtboxVolume`) | one default body capsule (= the old dummy capsule) |
+| `EnemyAttackPattern` `trackUntilFrame`, `turnRateDegPerSec`, `hitstopFrames`, `playerHitstunFrames`, `playerBlockstunFrames`, `guardStaminaDamage`, `knockbackMeters` | pre-v3 Duel constants |
+| `PlayerStats.guard {stabilityPct, chipDamagePct, startupFrames}` | no guard |
+| `CombatProject.feelOptions {shakeScale, flashScale, hitstopScale, rumbleScale, slowMoScale}` | all 1 |
+
+**Project IO** (`lib/projectIO.ts`): `PROJECT_SCHEMA_VERSION = 3`. A file with `version < 3` (or none) is migrated —
+`migrateProjectV1toV2` (v2 defaults, never lowers the version) then `migrateProjectV2toV3` (version bump only; the store
+never injects v3 fields) — and `ParseResult.migratedFrom` is set; loading a file toasts `스키마 v<from> → v3 자동 마이그레이션`
+(`toast-info`). Every v3 field is type / enum checked (unknown → dropped), clamped to `FEEL_LIMITS`; a `cue.hitboxId` that
+matches no hitbox of the move is dropped. v3 ranges (anim speed, hurtbox windows, warp, `charge.holdFrame`,
+`trackUntilFrame`) are clamped into `[0, totalFrames−1]`; legacy ranges keep stale in-range values so the validator can
+report them. Overlap / ordering is the validator's job. `normalizeMove(raw)` = one move with the file rules (Lab snapshots).
+**Corrupt autosave**: `readStoredProject()` → `{project, corrupt, raw}`; on boot an unreadable `combatforge3d.project.v1` is
+copied to `CORRUPT_STORAGE_KEY` = `combatforge3d.project.v1.corrupt`, a `toast-warning` "저장된 프로젝트를 읽을 수 없습니다"
+is shown and the sample loads.
+
+Factories (`lib/factories.ts`, write the `NEW_*` defaults): `createHitstopSettings(move, partial?)` (attacker = victim =
+the move's `hitstopFrames`, clamped 0..60), `createHitReaction`, `createAnimSpeedSegment` (0–7, rate 0.5),
+`createChargeSettings`, `createTargetingSettings` (no warp), `createWarpSettings`, `createHurtbox` (body capsule
+`[0,0.9,0]`, r 0.35, length 1.1), `createHurtboxWindow` (0–11, height 0.5, radius 1), `createGuardSettings`,
+`createFeelOptions`. `cloneMoveWithNewIds` / `cloneWeaponWithNewIds` also renew `animSpeed` / `hurtboxWindows` ids, remap
+`cue.hitboxId`, and keep the `cue_rcp_<recipe>` tag of recipe-made cue ids (§11.6).
+Constants (`lib/constants.ts`): `WINDOW_TYPE_META` (`move_cancel` "Move Cancel" `MC` `#6366f1`, `jump_cancel` "Jump Cancel"
+`JC` `#fb7185`), `FEEDBACK_CUE_META`, `CANCEL_CONDITIONS` / `_META`, `CUE_TRIGGERS` / `_META`, `HIT_REACTION_TYPES` / `_META`,
+`HITSTOP_MODES` / `_META`, `INPUT_DIRECTIONS` / `_META` (glyphs `* ● ↑ ↓ ← →`), `PREVIEW_FPS_OPTIONS = [60, 30, 20]`,
+`LAB_STORAGE_KEY = 'combatforge3d.lab.v1'`, `CORRUPT_STORAGE_KEY`.
+
+### 11.2 Timing rules (the single definition; every tab implements exactly this)
+
+| Term | Rule |
+|---|---|
+| frame / tick | A **frame** is a move frame (0-based, inclusive ranges). A **tick** is one real 60 Hz update; tick 0 shows frame 0. Without hitstop and slow-mo tick === frame. |
+| move clock | Float frame the attacker shows; per tick it advances `g × r`: g = global time scale (slow-mo, else 1), r = 1, 0 during a freeze hitstop, `slowScale` during a slow hitstop. Hitstop left, stun left and knockback progress are game time (advance g per tick); cue effect lengths (`durationFrames` of slow_mo / flash / fov / rumble / shake) are real ticks. |
+| contact tick T | `ContactEvent {frame F, hitboxId, blocked?}` happens on the first tick whose move clock ≥ F. Each hitbox lands at most once per execution (and per enemy in a 1 : N duel). |
+| attacker hitstop | N_a = `round(attackerFrames × hitstopScale)`. Freeze: F is shown on T and held on T+1..T+N_a (`hitstop.active`; T itself is not active), T+N_a+1 shows F+1. Slow: during those N_a ticks the clock advances `slowScale` per tick. `attackerTickAt(hs, k)` (frameAdvantage) = first tick showing F+k: freeze `N_a + k`; slow `⌈k / s⌉` while `k ≤ N_a·s`, else `N_a + ⌈k − N_a·s⌉`. |
+| multi-hit stop | A new contact sets the remaining stop to `max(remaining, N_a)` — never the sum. Contacts on the same tick (several hitboxes, or several enemies in a 1 : N duel) therefore stop the attacker once, for the longest stop. Hits on separate ticks after the stop ended each add their own N_a. |
+| victim | N_v = `round(victimFrames × hitstopScale)`, S = hitstun (hit) or blockstun (blocked). Phase `hitstop` on T..T+N_v (when N_v > 0), the reaction phase (`hitstun` / `blockstun` / `launch` / `knockdown`) on T+N_v+1..T+N_v+S, **first actionable tick = T+N_v+S+1**. With N_v = 0 the contact tick already shows the reaction phase. A new contact restarts the reaction from the current offset (`interruptedReaction`). Duel launch / knockdown add `KNOCKDOWN_GETUP_FRAMES` of get-up before the actionable tick. |
+| advantage | Ticks relative to T = 0: attacker ends at `attackerTickAt(total − F)` (freeze: N_a + total − F), cancels at `attackerTickAt(c − F)` (c = earliest cancel frame > F allowed under the hit state); victim acts at N_v + S + 1. Advantage = victim − attacker. Equal hitstop ⇒ the fighting-game rule `S − (frames after F)`. No authored reaction ⇒ `null` (shown as "—"), never invented. Default contact = the LAST predicted contact. |
+| hit confirm | Window = ticks from T until the last tick still showing L, L = last frame of a cancel window allowing `hit` or of a link usable on hit (end-of-move links excluded): freeze `N_a + (L − F)`. `ok` if ≥ human reaction (Lab, default 13 f), else `tight`; nothing to confirm into = `none`. |
+| link / true combo | Transition frame c = max(link start, F+1) (≤ the link window end, else `unreachable`); target frame 0 starts on tick `attackerTickAt(c − F)` and its first contact G lands on `attackerTickAt(c − F + G)`. `gap = targetContactTick − victimActionableTick + 1`; **gap ≤ 0 → TRUE COMBO** (the follow-up connects on or before the victim's last stun tick), gap n > 0 → `GAP nf` (victim free for n ticks). Blend frames are visual only. F = the last source contact before the link start (else the first contact the window outlasts). |
+| on_hit / on_block / on_whiff | Hit state of THIS execution: `none \| hit \| blocked`, merged hit > blocked > none (`mergeHitState`). Conditions: `on_hit` ⇔ `hit`, `on_block` ⇔ `blocked`, `on_whiff` ⇔ `none`, absent / `always` ⇔ any (`conditionAllows`). A link needs both its own condition and its governing window's condition (`getLinkWindow`). Cues: `on_hit` / `on_block` fire once per matching contact (respecting `cue.hitboxId`) when the move clock reaches contact frame + delay; `on_whiff` fires iff the execution has **no contact at all**, at `min(last active frame + 1, total − 1)` + delay (last active = max end of `active` windows, else of hitboxes; neither → never). on_hit and on_whiff are exclusive. The delay is on the move clock, so a freeze hitstop does not consume it. Frame cues outside `[0, total−1]` never fire; after the move ends the clock runs on virtually until every pending cue fired; a cue id fires at most once per tick. |
+| link transition | `cancelFrame` / link start = the SOURCE frame replaced by target frame 0 (frames 0..c−1 of the source play). Start = `getLinkStartFrame` (explicit `cancelFrame` → first allowed window of the link's type → `totalFrames` = only when the source ends). `move_cancel` / `jump_cancel` windows never govern links. |
+| real time | `realTicks = frames + hitstopTicks + slowMoTicks` of one execution until a hand-over frame (`computeRealTime`, §11.3). Real move length = `moveEndTick + 1`. |
+
+The Duel implements the same contract on its authored-reaction path (contact on T, stun released on T+N_v+S+1, combo
+counter = hits landing up to and including the last stun tick). Its freeze model differs only in who waits: 1 : 1 freezes
+the world for `min(N_a, N_v)` and holds the longer side for the difference; 1 : N stops each fighter individually.
+
+### 11.3 Shared pure libs (`src/lib`, no React / DOM / store, deterministic, never mutate input)
+
+**`hitFeel.ts`** — `resolveFeelOptions(project)` (absent → all 1, each 0..2), `resolveHitstop(move, feel?)` →
+`{attackerFrames, victimFrames, mode, slowScale, shakeAmplitude, attackerShakeAmplitude, authored}` (frames ×
+`hitstopScale`, rounded, no upper clamp; amplitudes × `shakeScale`; slowScale clamped 0.02..0.5), `resolveHitReaction(move)`
+(sanitized copy or `null` = legacy; type `none` keeps its numbers), `resolveInputBuffer` (absent 10, else 0..30),
+`getCueTrigger`, `getCueDelay` (0..60), `HitState`, `mergeHitState`, `CANCEL_WINDOW_TYPES` (dodge / attack / move / jump
+cancel), `isCancelWindowType`, `conditionAllows`, `getCancelWindowsAt(move, frame, hitState)`, `linkWindowType(link)`,
+`getLinkWindow(source, link, hitState)` → `{startFrame, endFrame, atMoveEnd, window}` or `{blocked: 'link_condition' |
+'window_condition'}`, `isLinkBlocked`, `canTakeLinkAt(source, link, frame, hitState)`. Without conditions
+`getLinkWindow(...).startFrame === getLinkStartFrame` and usability equals the pre-v3 Duel `canChainAt`.
+
+**`feelTimeline.ts`** — the presentation timeline. `buildFeelTimeline(move, contacts, opts)` expands one execution into
+real ticks: attacker hitstop, victim hitstop + hit shake, stun, knockback (`knockbackMeters × ease(k / knockbackFrames)`
+along the attacker's facing at the contact, starting when the victim hitstop ends), launch arc (apex mid-stun, lands when
+the stun ends), slow-mo cues (`effectiveSlowMoScale` = `1 − (1 − timeScale)·slowMoScale`, 0.05..1; overlaps → smallest),
+flash / fov / rumble / camera shake (`camera.shake` = `evaluateCameraShake` with re-timed shake cues + an impact kick per
+contact tick, equal to the legacy frame-based shake without hitstop / slow-mo) and every cue firing.
+Options `{feel, hitstop: false (pure frame data), slowMo: false, attackerYawAtFrame, maxTicks, effects: false (timing only)}`.
+Result `{moveId, moveFrames, durationTicks, moveEndTick, totalHitstopTicks, hitstop, reaction, feel, contacts:
+ResolvedContact[] {frame, hitboxId, blocked, tick, victimActionableTick, interruptedReaction}, whiffFrame, cueFirings
+{cueId, type, trigger, tick, contactIndex}, ticks: FeelTick[]}`. `FeelTick` is a structural superset of `PlaybackFxState`
+(minus `source`) plus `attackerShake`, `victim.reaction / contactIndex / ticksSinceContact / phaseProgress`,
+`camera.shake`, `moveEnded`. Helpers: `sampleFeelTimeline(tl, tick)` (floor + clamp), `tickAtMoveFrame(tl, frame)`,
+`predictContacts(move, {blocked?})` (first frame of each hitbox; none → first active frame with `hitboxId ''`),
+`normalizeContacts`, `getWhiffFrame`, `neutralFeelTick`, `CUE_DEFAULT_TICKS` (slow_mo 30, hit_flash 10, screen_flash 6,
+fov_kick 12, rumble 12), `DEFAULT_FLASH_COLOR`.
+**Real time** (one formula for the Studio readout, inspector `Real` badge, combo route real time and Balance Sim real DPS):
+`realTicksUntil(tl, untilFrame)`, `hasSlowMoCue(move)`, `realTimeOf(tl, noSlow?, untilFrame)` →
+`MoveRealTime {frames, realTicks, hitstopTicks, slowMoTicks, seconds}` (hitstopTicks measured on the slow-mo-off build),
+and `computeRealTime(move, contacts, {...timelineOpts, untilFrame})` which builds both timelines (`effects: false`) and
+calls `realTimeOf`. A slow-mo still running at the hand-over does not slow the next move.
+
+**`frameAdvantage.ts`** — `attackerTickAt(hs, k)` (§11.2), `earliestCancelFrame`, `firstActionableFrame(move, hitState)`,
+`computeFrameAdvantage(move, {contactFrame?, feel?, cancelTypes?})` → `{contactFrame, reactionAuthored, onHit, onBlock,
+firstActionableFrame}` (`SideAdvantage {attackerHitstop, victimHitstop, victimStun, victimActionableTick, attackerEndTick,
+cancelFrame, attackerCancelTick, advantage, advantageOnCancel}`), `computeHitConfirm(move, {…, humanReactionFrames})` →
+`{windowTicks, hitOnlyWindowTicks, lastInputFrame, verdict}`, `effectiveStartup(target, link?)` (perceived = max(startup,
+blend)), `classifyLink(source, link, target, {feel, blocked, sourceContactFrame, targetContactFrame, sourceContacts,
+targetContacts})` → `{kind, label, reason (ko), onlyOnHit, transitionFrame, targetStartTick, targetContactTick,
+victimActionableTick, gapFrames, linkWindow, blendFrames}`. `LinkKind`:
+`true_combo` (gap ≤ 0) · `link_gap` ("GAP nf") · **`no_hit`** ("MOVE LINK": the source or the target cannot hit — a
+dodge / step → attack or attack → dodge link; it can be taken, it is just not a combo; UI chip `MOVE`) · `unreachable`
+(condition never holds, or the window closes before the first contact) · `unknown` (both hit, no source reaction).
+`onlyOnHit` adds " · HIT ONLY". `sourceContacts` / `targetContacts` replace the prediction (an empty list = prediction, so a
+3D whiff of the Lab dummy never turns an attack into a movement link).
+
+**`phaseEdit.ts`** — ripple edits that keep every range valid (windows, hitboxes, root motion, anim speed, hurtbox
+windows, warp, cues, holdFrame, trackUntilFrame, link `cancelFrame`): `insertFrames(move, at, n)`,
+`removeFrames(move, from, n)` (items entirely inside are dropped; `removeFrames(insertFrames(m,a,n),a,n)` deep-equals m),
+`getPhaseSpan` / `getPhaseLength` / `resizePhase(move, 'startup'|'active'|'recovery', delta)` / `setPhaseLength`, and
+`retimeFromSnapshot(original, nextTotal)`: the non-destructive total-frames change. **Always pass the snapshot taken at
+gesture start** (focus / pointer-down), never an intermediate, so 62 → 8 → 80 within one gesture restores every range
+(`inspector/TotalFrames.regression.test.tsx`). Growing: `cancelFrame === old total` follows the new total.
+
+**`animWarp.ts`** — `sourceTime(f) = startTimeSec + (1/60)∫₀^f rate`; `sourceTimeAtFrame`, `frameAtSourceTime`,
+`animRateAtFrame`, `sourceDurationConsumed`, `fitRateToPlaceSourceTime`, `validateAnimSpeed` (overlap / out of range /
+inverted / rate). **`tickRate.ts`** — `sampledFrames(total, fps, phase)`, `analyzeTickRate(move, {fps, phase?, sweep?})`
+→ risk `none|low|medium|high` (high = an active window / hitbox can be skipped entirely without sweep; at 30 fps a 1-frame
+window can be missed, at 20 fps 3 frames are needed), `isTickDropped`, `frameDropSchedule` (stateless hash).
+**`batchEdit.ts`** — `selectMoves(project, filter)`, `NumberEdit {op: delta|set|percent, value}`,
+`applyBatchEditToMove`, `previewBatch(project, selection, edit)` → `{rows (diffs, ko notes), moves, changedCount}`; phases go
+through `resizePhase`; hitstop on a legacy move edits `hitstopFrames` when attacker = victim edit, else creates a
+legacy-looking authored hitstop. **`targeting.ts`** — `evaluateTargetedRootMotion(move, frame, target?)`,
+`sampleTargetedPath`, `integrateFacing`, `bearingDeg`, `wrapDeg`, `computeWarpScale` (`clamp((D − stop)/W, 0, 3)`);
+no targeting / target → exactly `evaluateRootMotion`. **`hurtbox.ts`** — `defaultHurtbox()` (capsule r 0.35, h 1.8),
+`resolveHurtboxes`, `DUMMY_HURTBOX_PLACEMENT`, `getActiveHurtboxWindows`, `hurtboxScaleAt` (product, 0.2..1.5),
+`scaleHurtbox`, `applyHurtboxWindows` (same array when nothing applies), `placeHurtbox`, `intersectHitboxHurtbox`,
+`testHitboxAgainstHurtboxes` (best = highest `damageMultiplier`, i.e. the weak point wins). The default capsule placed at the
+dummy gives the same hits as the pre-v3 `getDummyCapsule()` test.
+
+### 11.4 Stores and the Studio bridge
+
+**`useCombatStore` v3 actions** (all undoable; `opts?: MutateOptions = {coalesceKey?, skipHistory?}`; the store does not
+clamp — editors clamp with `FEEL_LIMITS`; every `update*` deletes keys whose patch value is `undefined`):
+`setHitstop(moveId, patch?, opts?)` (creates `createHitstopSettings(move)` first) / `clearHitstop` ·
+`setHitReaction` / `clearHitReaction` · `addAnimSpeedSegment(moveId, partial?)` (at the playhead, 8 f, selects it) /
+`updateAnimSpeedSegment` / `removeAnimSpeedSegment` · `setClipBinding(moveId, binding|null)` / `clearClipBinding` ·
+`setCharge` / `clearCharge` · `setInputBuffer(moveId, frames|null)` (null = legacy 10) · `setTargeting` (patch `warp`
+ignored) / `clearTargeting` · `setTargetingWarp` / `clearTargetingWarp` · `addHurtboxWindow` (at the playhead, 12 f,
+selects it) / `updateHurtboxWindow` / `removeHurtboxWindow` · `addEnemyHurtbox(enemyId, partial?)` / `addPlayerHurtbox`
+(first add = default body capsule; if the first added volume is not the default body, the implicit body is materialised
+first so body hits keep landing; later adds = `Weak Point N` sphere ×1.5; selects it) + `update*` / `remove*` ·
+`setFeelOptions(patch)` (creates all-1 first) / `clearFeelOptions` ·
+**`replaceMove(moveId, nextMove, label = 'Replace move', opts?)`** → boolean: whole move replaced in place (id kept), one
+undo step; rapid calls with the same `opts.coalesceKey` merge into one step (inspector gestures, recipes, A/B swap) ·
+`applyMoveBatch(label, edits: {moveId, move}[])` → count, ONE undo step (0 = no step).
+Through existing actions: window `condition`, cue v3 fields, link `condition / blendFrames / direction`, enemy pattern v3
+fields, `updatePlayer({guard})`. `removeHitbox` drops cue `hitboxId` filters pointing at it; `duplicateEnemy` renews
+hurtbox ids. Selection (no history): `selectedAnimSpeedId`, `selectedHurtboxWindowId` (cleared on move / weapon change),
+`selectedHurtboxId` (kept across moves); helpers `findHurtbox(project, id)`, `selectSelectedHurtbox`.
+
+**`useLabStore`** (`src/store/useLabStore.ts`; localStorage `combatforge3d.lab.v1`; NOT undoable, NOT in the project file;
+sanitized field by field on load): `previewFps 60|30|20`, `frameDropPct 0..50`, `inputLatencyFrames 0..12`, `sweepHits`
+(true), `humanReactionFrames 1..60` (13), `hitstopPlayback` (true), `dummy {distance 0.3..10 = 1.6, lateralOffset −5..5,
+behavior idle|guard}`, `duel {passiveEnemy, infiniteHp, enemyCount 1|2|3, hotApply}`, `showHurtboxes`, `showSpeedGraph`,
+`showGhost`, `labOpen` (never restored), `labSection` (`conditions|dummy|duel|display|feel|ab|batch|checklist`),
+`snapshots[]` (`{id, label, moveId, weaponId, move, createdAt}`, max 50) and `compare {moveId, snapshotId} | null`, each
+with a setter (`addSnapshot(move, weaponId, label?)` deep-copies). `resetLabStore()` for tests.
+
+**`usePlaybackFx`** (`src/store/usePlaybackFx.ts`, transient): `{source: 'idle'|'playing', tick, frame (float), hitstop
+{active, progress, mode}, timeScale, victim {phase, offset, shake, flash, flashColor}, camera {fovKickDeg, screenFlash
+{opacity, color}, rumble}, cuesFired}`; `publish(partial)` (shallow merge), `reset()`, `getPlaybackFx()`,
+`createIdlePlaybackFx(frame)`. The Studio clock publishes one `FeelTick` per real tick while playing; idle mirrors
+`currentFrame` with no hitstop.
+
+**`studioBridge.ts`** (`src/store`): the viewport registers geometry providers, everyone else reads them.
+`registerContactProvider` / `registerTipSpeedProvider` / `registerResponseFrameProvider` (each returns an unregister
+function); readers `getStudioContacts(move)` (falls back to `predictContacts`), `hasContactProvider()`,
+`getStudioTipSpeed(move)` / `getStudioResponseFrame(move)` (null without a provider). Change notification:
+`getStudioBridgeVersion()` bumps on every (un)register and on `notifyStudioBridgeChanged()` (rig / clip loaded, geometry
+rebuilt); `subscribeStudioBridge(listener)` → unsubscribe. React readers use
+`useSyncExternalStore(subscribeStudioBridge, getStudioBridgeVersion)` (`timeline/useStudioBridgeVersion.ts`) and key their
+caches on the version. Flow while playing: clock → `buildFeelTimeline(move, getStudioContacts(move), {feel, hitstop:
+lab.hitstopPlayback})` → `usePlaybackFx` → viewport renders the attacker at the exact frame and victim / camera from it.
+
+### 11.5 Contact source (why two tabs can show different numbers)
+
+- **Studio-side numbers use the 3D hit test of the active move** when the viewport provider is registered: timeline
+  playback and readout, inspector badges (`resolveContactBasis(move, getStudioContacts(move))` in
+  `inspector/inspectorLogic.ts`; badge `badge-contact-source` says `3D hit test` / `predicted (3D: miss)`), the Lab
+  checklist (active move only) and the combo link editor's badge (`combos/LinkFeelFields.tsx`, when the source is the active
+  move). On a 3D whiff the real-time badge follows the whiff (no hitstop) while advantage / hit confirm assume the predicted
+  hit. A guarding Lab dummy makes the geometric contacts `blocked`.
+- **Balance Sim, the validator, the combo route panel / graph and feel recipes are geometry-free**: they analyse every move
+  without a viewport and always use `predictContacts` (first frame of each hitbox).
+
+### 11.6 Features by tab (final state)
+
+- **Studio playback** (`features/timeline`): `usePlaybackClock` walks the feel timeline (playhead really stops / slows on
+  hit, slow-mo slows everything, conditional / delayed cues fire at the contact); transport `btn-hitstop-playback` (off =
+  legacy frame playback, no hitstop), state chip `playback-state` (`data-state idle|playing|hitstop|slowmo`), real-time
+  readout `playback-realtime` (`data-real-ticks`, `data-stop-ticks`, `data-slow-ticks`), preview fps 60 / 30 / 20 + frame
+  drop, rumble via the Gamepad API (+ visible indicator). Tracks: move / jump cancel rows with condition badges, Anim Speed,
+  Hurtbox windows, markers (charge hold, tracking / warp), weapon-tip speed graph, A/B ghost outlines, on-hit / block / whiff
+  cue markers drawn at the contact (drag = delay). Ripple: Alt+drag an edge, phase −/+ buttons (`phaseEdit`).
+  `describeRealTime` (playbackEngine) only formats `realTimeOf` (lib/feelTimeline); the inspector `badge-real-time`
+  (`computeFeelSummary`) also takes `realTicks` from `realTimeOf` — `src/test/realTime.shared.test.ts` pins that the numbers
+  did not change. (The badge tooltip's "+ hitstop Nf" is `totalHitstopTicks` = ticks the attacker is held / slowed, which
+  differs from `realTimeOf`'s `hitstopTicks` = extra ticks for slow-mode hitstop and under slow-mo.)
+- **Viewport** (`features/viewport3d`): dummy reacts from the published tick (victim hitstop + shake, flinch / stagger /
+  launch / knockdown, knockback, guard pose + blockstun with the Lab guard dummy, hit flash), attacker shake, fov kick,
+  screen flash overlay; hurtboxes (toggle, low-profile windows, weak-point multiplier in the popup, gizmo editing);
+  dummy placement from the Lab; targeting / warp applied and drawn; GLB persisted in IndexedDB and `clipBinding` per move;
+  tick-rate HUD warning when 30 / 20 fps without sweep would miss a hit; response frame + input latency in the HUD.
+- **Inspector** (`features/inspector`): Total frames field edits via `retimeFromSnapshot` (commit on blur / Enter /
+  pointer-up, Esc restores, one undo step); sections Hitstop, Hit reaction, Input (buffer + charge), Targeting + warp,
+  Hurtbox windows, Anim speed, Clip binding, Hurtboxes (player body / active enemy); cue editor with trigger / delay /
+  hitbox filter / new kinds; window condition select; phase −/+ (Shift = ±5). Badges: `+Hit` / `+Blk` advantage, hit
+  confirm, `Real` time, 30 fps risk, input buffer, contact source. **Feel recipes** (`feelRecipes.ts`: `light`, `medium`,
+  `heavy`, `launcher`, `finisher`, `multi`; intensity 0.5–1.5): one `replaceMove` writes an authored hitstop, a hit reaction
+  (hitstun raised until the hit is plus after its earliest cancel) and on_hit / on_block / on_whiff cues. Recipe cues get ids
+  `cue_rcp_<recipeId>_…`; re-applying any recipe replaces exactly those, user cues survive (frame-triggered impact cues are
+  switched to on_hit; a recipe cue is skipped when a user cue already plays its role). Frame data, damage and links are never
+  touched. A first-run hint (`feel-hint`) offers a recipe or the Feel Showcase preset.
+- **Combos** (`features/combos`): link editor gains condition / blend / direction; edges show the condition and the link
+  class; the route panel classifies every step (TRUE / GAP nf / MOVE / UNREACH / ?) and totals real time incl. hitstop.
+- **Duel** (`features/duel`): honours every v3 field (separate attacker / victim hitstop incl. slow, authored reactions with
+  the armor rule, knockback / launch / knockdown, cancel conditions, move / jump cancel, per-move input buffer, charge,
+  directional links, targeting + warp, hurtboxes, guard with blockstun / chip / guard break, pattern tracking / hitstop /
+  player hitstun / knockback), Lab conditions (latency, fps + drops, sweep, passive enemy, infinite HP, enemy guard,
+  **1–3 enemies** with an attack token, lock-on `Q`, **hot apply** of data edits without a reset), gamepad. Determinism:
+  same seed + inputs = same result; legacy data = legacy results (recorded hashes).
+- **Balance Sim** (`features/simulator`): `Count hitstop` adds **Real DPS / Real TTK / Hitstop cost** (`1 − RealDPS / DPS`)
+  next to the legacy DPS; route classification chips (TRUE COMBO / GAP / MOVE / needs hit / whiff only), longest guaranteed
+  chain, guard share, charge level, hitstop scaling chart, formulas popover (`sim-formulas`).
+- **Validator** (`exporters/validator.ts`): 17 v3 codes — `FEEL_VALUE_OUT_OF_RANGE`, `FEEL_RANGE_OUT_OF_MOVE`,
+  `ANIM_SPEED_OVERLAP`, `CUE_HITBOX_MISSING`, `CONDITION_NEVER_SATISFIED`, `CANCEL_BEFORE_CONTACT`,
+  `CHARGE_HOLD_NOT_IN_STARTUP`, `TARGETING_ORDER`, `MINUS_ON_HIT`, `HIT_CONFIRM_TIGHT`, `ACTIVE_TOO_SHORT_30FPS`,
+  `IMPACT_CUE_ON_WHIFF`, `HEAVY_NO_HITSTOP`, `GUARD_OUT_OF_RANGE`, `HURTBOX_INVALID`, `HURTBOX_SCALE_CLAMPED`,
+  `PATTERN_TRACKS_DURING_HIT`. The legacy-number lints (30 fps, impact cue on whiff, heavy without hitstop) only run on moves
+  that already use a v3 field, so pre-v3 projects get exactly the pre-v3 report. Each issue navigates to its field.
+- **Lab** (`features/lab`, toolbar `btn-lab`, Esc closes): test conditions, Studio dummy, Duel options, display toggles,
+  project `FeelOptions` sliders (undoable) with **Comfort** (shake 0.35, flash 0.25, slow-mo 0); A/B snapshots (rename,
+  delete, compare + ghost, swap = one undo step, diff table); batch edit (filter, deltas or a recipe, preview, ONE undo
+  step); feel checklist for the active move (13 rules: heavy without hitstop, impact cue on a frame trigger, no feedback
+  cue, cancel before contact, recovery not cancellable, active too short for 30 fps, hit confirm tight, minus on hit, no
+  reaction, slow startup without anticipation, light with long hitstop, flat hitstop rhythm, slow response) with
+  jump-to-fix actions.
+- **Presets**: `feel_showcase` ("Feel Showcase": weapon `wpn_fs_longsword`, moves `mv_fs_*`, enemies
+  `enm_fs_gate_knight`, `enm_fs_brute`) is the worked example of every v3 field; the four original presets stay pre-v3.
+- **Accessibility / small screens**: real `tablist` / `tab` roles on the main tabs (arrow keys / Home / End), one `h1`,
+  panel headings, labelled controls, drawer focus handling, toolbar compacts below 1280 px (Tailwind `xl`), Studio side
+  panels can be hidden (`btn-toggle-left-panel` / `-right-panel`), app minimum width 1024 px.
+
+### 11.7 Hotkeys added in Phase 4
+Studio: Alt+drag ripple, Shift+click on phase −/+ (±5), Enter / Esc in gesture fields, Tab + Enter on timeline blocks, Esc
+closes the Lab drawer. Duel: hold `J` / `K` charge, hold `L` guard, `I` jump, `W A S D` move / direction, `Q` next target;
+gamepad (standard mapping) L-stick, X/RB, Y/RT, A, B, LT, hold LB, R3. The hitstop-playback switch, preview fps and the Lab
+toggle are buttons only. The full list lives in `components/ui/ShortcutHelp.tsx` (`SHORTCUT_GROUPS`).
+
+### 11.8 Phase 4 `data-testid`s (from the code; `<x>` = id / index / key)
+
+- **Shell**: `btn-lab` (`aria-expanded`), `btn-toggle-left-panel`, `btn-toggle-right-panel`.
+- **Timeline / playback**: `timeline-feelbar`, `btn-hitstop-playback` (`aria-pressed`), `playback-realtime`,
+  `playback-state` (`data-state`), `preview-fps-<fps>`, `preview-frame-drop`, `rumble-indicator`, `btn-toggle-speed-graph`,
+  `timeline-track-anim_speed`, `timeline-animspeed-<id>`, `timeline-track-hurtbox_windows`, `timeline-hurtboxwindow-<id>`,
+  `timeline-track-markers`, `timeline-marker-charge`, `timeline-track-speed`, `timeline-ghost-<id>`,
+  `<window testid>-condition`, selection strip `phase-quick`, `phase-<p>-dec|len|inc`, `timeline-window-condition`,
+  `timeline-cue-trigger`, `timeline-cue-delay`, `timeline-animspeed-start|end|rate`, `btn-delete-animspeed`,
+  `timeline-hurtboxwindow-start|end|height|radius`, `btn-delete-hurtboxwindow`.
+- **Viewport**: `viewport-victim-state` (`data-phase`, `data-reaction`), `viewport-screen-flash`, `viewport-hurtbox-rest`,
+  `viewport-hurtbox-scale`, `viewport-response`, `viewport-tickrate`, `viewport-tickrate-missed`, `viewport-toggle-hurtboxes`,
+  `hit-popup-guard`, `hit-popup-multiplier`.
+- **Inspector**: badges `badge-contact-source`, `badge-adv-hit` (`data-value`), `badge-adv-block`, `badge-hit-confirm`
+  (`data-verdict`), `badge-real-time` (`data-ticks`, `data-contact-source`), `badge-tick-risk`, `badge-input-buffer`;
+  `input-total-frames-slider`; `phase-buttons`, `phase-len-<phase>`, `btn-phase-<phase>-dec|inc`; `window-condition-<id>`;
+  recipe `inspector-recipe`, `select-recipe`, `select-recipe-intensity`, `btn-apply-recipe`, `recipe-description`,
+  `recipe-preview`, `recipe-not-applicable`, `feel-hint`, `btn-feel-hint-dismiss|apply|showcase`; hitstop
+  `inspector-hitstop`, `toggle-hitstop`, `hitstop-legacy-hint`, `input-hitstop-attacker|victim|slowscale|shake|attacker-shake`,
+  `btn-hitstop-link`, `select-hitstop-mode`; reaction `inspector-hitreaction`, `toggle-hitreaction`, `hitreaction-legacy-hint`,
+  `select-reaction-type`, `input-reaction-hitstun|blockstun|kb-meters|kb-frames|launch|guard-stamina`,
+  `select-reaction-kb-easing`; input `inspector-input`, `toggle-input-buffer`, `input-input-buffer`, `toggle-charge`,
+  `input-charge-hold-frame|max-hold|stamina|dmg-scale|poise-scale`; targeting `inspector-targeting`, `toggle-targeting`,
+  `input-target-turnrate|track-until`, `toggle-warp`, `input-warp-max|stop`; `inspector-hurtbox-windows`,
+  `btn-add-hurtbox-window`, `hurtbox-window-item-<id>`, `hurtbox-window-height|radius-<id>`, `btn-delete-hurtbox-window-<id>`;
+  `inspector-anim-speed`, `btn-add-anim-speed`, `anim-speed-item-<id>`, `anim-speed-rate-<id>`, `btn-delete-anim-speed-<id>`,
+  `anim-speed-issues`; `clip-binding`, `select-clip-binding`, `input-clip-start`, `btn-clear-clip-binding`; hurtboxes
+  `inspector-hurtboxes`, `hurtbox-list-player|enemy`, `hurtbox-item-<id>`, `btn-duplicate|delete-hurtbox-<id>`,
+  `hurtbox-editor`, `input-hurtbox-name`, `select-hurtbox-shape`, `select-hurtbox-bone`, `input-hurtbox-dmg-mult`,
+  `input-hurtbox-pos|rot-<axis>`, `input-hurtbox-<axis>`; cue fields `cue-trigger|delay|hitbox|color|fov|timescale-<id>`.
+- **Combos**: `edge-kind-<id>`, `edge-tags-<id>`, `route-link-class-<i>`, `route-real-time`, `route-combo-check`,
+  `route-row-class-<i>`.
+- **Balance Sim**: `sim-feel-controls`, `sim-count-hitstop`, `sim-guard-share`, `sim-charge-<pct>`, `sim-feel-row`,
+  `sim-real-dps`, `sim-real-ttk`, `sim-hitstop-cost`, `sim-true-combo`, `sim-route-steps` (`data-true-combos`, `data-gaps`,
+  `data-needs-hit`, `data-whiff-only`), `sim-route-step-<i>` (`data-kind`, `data-gap`, `data-only-on-hit`, `data-on-whiff`),
+  `sim-formulas-toggle`, `sim-formulas`, `sim-formulas-close`, `sim-results`, `sim-scaling-mode`, `sim-scaling-mode-<m>`,
+  `chart-hitstop-scaling`, `hitstop-scaling-metric`, `hitstop-scaling-empty`.
+- **Validator**: `validator-categories`, `validator-category-<cat>`.
+- **Lab**: `lab-drawer`, `btn-close-lab`, `lab-btn-wide`, `lab-tab-<section>`, `lab-checklist-count`, `lab-drawer-body`;
+  `lab-section-conditions|dummy|duel|display|feel|ab|batch|checklist`; conditions `lab-reset-conditions`, `lab-frame-drop`,
+  `lab-input-latency`, `lab-input-latency-ms`, `lab-sweep`, `lab-hitstop-playback`, `lab-human-reaction`,
+  `lab-human-reaction-ms`, `lab-dummy-distance`, `lab-dummy-lateral`, `lab-duel-enemy-count` (+ `lab-duel-enemy-count-<n>`), `lab-duel-passive`,
+  `lab-duel-infinite-hp`, `lab-duel-hot-apply`, `lab-show-hurtboxes|speed-graph|ghost`; segmented controls render
+  `<prefix>-<value>` with `aria-pressed` (`lab-fps-60|30|20`, `lab-dummy-behavior-idle|guard`, `lab-duel-enemy-count-1|2|3`); feel `lab-feel-status`, `lab-feel-reset`, `lab-feel-comfort`,
+  `lab-feel-<key>`; A/B `lab-ab-take`, `lab-ab-empty`, `lab-ab-list`, `lab-ab-item|label|compare|swap|delete-<id>`,
+  `lab-ab-ghost`, `lab-ab-compare-off`, `lab-ab-orphans`, `lab-ab-orphan|restore-<id>`, `lab-ab-diff`, `lab-ab-diff-row`,
+  `lab-ab-diff-count`, `lab-ab-diff-empty`; batch `lab-batch-weapon|motion|name|attacks-only|count`,
+  `lab-batch-op|value-<key>`, `lab-batch-clear`, `lab-batch-apply`, `lab-batch-recipe-box`, `lab-batch-recipe`,
+  `lab-batch-recipe-apply`, `lab-batch-preview`, `lab-batch-row`; checklist `lab-checklist`, `lab-checklist-clean`,
+  `lab-check-item` (`data-rule`, `data-severity`), `lab-check-action-<rule>-<i>`.
+- **Duel**: setup `duel-guard-setup`, `duel-guard-enabled`, `guard-input-stabilityPct|chipDamagePct|startupFrames`,
+  `duel-enemy-count`, `duel-enemy-count-<n>`, `duel-training-simultaneous|passive|infinite-hp|enemy-guard`,
+  `duel-hot-apply`, `duel-hot-applied` (`data-frame`), `duel-lab-latency|fps|drops|sweep`, `duel-legend-target`;
+  HUD `duel-guard-state` (`data-state`), `duel-hit-state`, `duel-hitstop` (`data-active`), `duel-charge-bar`,
+  `duel-enemy-list` (`data-count`, `data-target`), `duel-enemy-row-<n>`, `duel-enemy-hp-<n>`, `duel-enemy-poise-<n>`,
+  `duel-enemy-panel`, `duel-combo`, `duel-telegraph-track`, `duel-lab-badge`, `duel-screen-flash`,
+  `duel-rumble-indicator`; summary `duel-stat-blocks|combo|reactions|evades-v3|charges|fps-miss|enemies`; pattern editor
+  `pattern-v3-fields`, `pattern-input-<field>`, `pattern-input-<field>-enabled`, `pattern-track-marker`.
+
+### 11.9 Worked examples (pinned by unit tests: `lib/feelTimeline.test.ts`, `inspector/feelLogic.test.ts`, `combos/linkFeel.test.ts`, `simulator/simFeel.test.ts`)
+
+**Example 1 — single hit, authored hitstop + flinch.** 30 frames, active 8–10, hitbox `h1` 8–10, `hitstop {attacker 6,
+victim 8, freeze, shake 0.04}`, `hitReaction {flinch, hitstun 20, blockstun 10, knockback 0.35 m over 12 f ease_out}`, cues
+`sfx_swing` frame 6 and `sfx_impact` on_hit. `buildFeelTimeline(move, predictContacts(move))`: tick 6 swing fires; tick 8
+(T) contact on frame 8, impact fires, victim `hitstop`; ticks 9–14 attacker `hitstop.active`, frame stays 8; tick 15 shows
+frame 9. Victim `hitstop` ticks 8–16 (N_v = 8), `hitstun` 17–36, **actionable at 37** (= 8+8+20+1); knockback runs 17–28.
+Frame 29 is shown at tick 35 (`moveEndTick`), `totalHitstopTicks` 6, `durationTicks` 38. `computeFrameAdvantage`: attacker
+ends 6 + (30 − 8) = 28, victim acts 29 → **on hit +1**; block 8 + 10 + 1 = 19 → **on block −9**.
+
+**Example 2 — a link classified as a true combo.** Source as above plus `attack_cancel` 14–24; link `light` → target whose
+first hitbox starts on frame 16. F = 8 (tick 0), c = max(14, 9) = 14 → target starts at tick 6 + (14 − 8) = 12, connects at
+12 + 16 = **28**; victim first actionable tick 8 + 20 + 1 = **29**. gap = 28 − 29 + 1 = 0 → `true_combo`. Target startup 17
+→ gap 1 → `GAP 1f`. Guarded: victim acts at 8 + 10 + 1 = 19.

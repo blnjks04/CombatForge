@@ -3,10 +3,12 @@ import { expect, test, tid } from './fixtures';
 
 /*
  * Loading a schema-v1 project file (no version / v2 fields) through the toolbar "불러오기"
- * (btn-load) file picker: it is migrated to v2, the user is told so, and every value is kept.
+ * (btn-load) file picker: it is migrated (v1 → v2 defaults, then to the current schema v3), the user is
+ * told so, and every value is kept. Phase 4 bumped PROJECT_SCHEMA_VERSION to 3: the app saves v3 and the
+ * toast reads "v1 → v3" (v1 files go v1 → v2 → v3 in one step; the v2 defaults below are still injected).
  */
 
-/** Builds a v1 project file from the app's own v2 save (download of btn-save), stripping the v2 fields. */
+/** Builds a v1 project file from the app's own (v3) save (download of btn-save), stripping the v2 fields. */
 type Json = Record<string, unknown>;
 function toV1(project: Json, dropVersion: boolean): string {
   const p = structuredClone(project) as { version?: number; weapons: { moves: (Json & { hitboxes: Json[] })[] }[]; enemies: Json[] };
@@ -30,7 +32,7 @@ test.describe('v1 project migration', () => {
       // start from the app's own save so the file is realistic, then make it distinctive and v1
       const [download] = await Promise.all([page.waitForEvent('download'), tid(page, 'btn-save').click()]);
       const saved = JSON.parse(await readFile((await download.path())!, 'utf8'));
-      expect(saved.version).toBe(2);
+      expect(saved.version).toBe(3);
       saved.name = 'Legacy V1 Project';
       const kt = saved.weapons.find((w: { id: string }) => w.id === 'wpn_katana');
       const move = kt.moves.find((m: { id: string }) => m.id === 'mv_kt_l2');
@@ -46,7 +48,7 @@ test.describe('v1 project migration', () => {
       await chooser.setFiles({ name: 'legacy.combatforge.json', mimeType: 'application/json', buffer: Buffer.from(v1, 'utf8') });
 
       await expect(page.locator('[data-testid="toast-success"]').filter({ hasText: 'legacy.combatforge.json' }).last()).toBeVisible();
-      await expect(page.locator('[data-testid="toast-info"]').filter({ hasText: 'v1 → v2' }).last()).toBeVisible();
+      await expect(page.locator('[data-testid="toast-info"]').filter({ hasText: 'v1 → v3' }).last()).toBeVisible();
       await expect(page.locator('[data-testid="toast-error"]')).toHaveCount(0);
 
       // data intact: name, selection, edited values, all weapons
@@ -63,13 +65,13 @@ test.describe('v1 project migration', () => {
       // loading is one undo step
       await expect(tid(page, 'btn-undo')).toBeEnabled();
 
-      // the migrated project autosaves as v2 and saves back as v2 with every v2 field present
+      // the migrated project autosaves and saves back as v3 with every v2 field present
       await expect
         .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('combatforge3d.project.v1') ?? '{}').name), { timeout: 5000 })
         .toBe('Legacy V1 Project');
       const [again] = await Promise.all([page.waitForEvent('download'), tid(page, 'btn-save').click()]);
       const resaved = JSON.parse(await readFile((await again.path())!, 'utf8'));
-      expect(resaved.version).toBe(2);
+      expect(resaved.version).toBe(3);
       const m2 = resaved.weapons.find((w: { id: string }) => w.id === 'wpn_katana').moves.find((m: { id: string }) => m.id === 'mv_kt_l2');
       expect(m2).toMatchObject({ name: 'Legacy Slash', baseDamage: 123, rootMotion: [], feedbackCues: [] });
       expect(m2.windows).toEqual(move.windows);
@@ -97,7 +99,7 @@ test.describe('v1 project migration', () => {
     await expect(tid(page, 'btn-undo')).toBeDisabled();
     await expect
       .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('combatforge3d.project.v1') ?? '{}').version), { timeout: 5000 })
-      .toBe(2);
+      .toBe(3);
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('combatforge3d.project.v1') ?? '{}'));
     expect(stored.name).toBe('Boot V1 Project');
     expect(stored.enemies.every((e: { patterns?: unknown[] }) => Array.isArray(e.patterns))).toBe(true);

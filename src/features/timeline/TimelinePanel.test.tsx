@@ -186,3 +186,22 @@ describe('useTimelineHotkeys', () => {
     input.remove();
   });
 });
+
+describe('TimelinePanel keyboard access', () => {
+  beforeEach(() => resetCombatStore());
+
+  it('window blocks are focusable, named buttons that Enter selects (Space does not reach the play hotkey)', () => {
+    render(<TimelinePanel />);
+    const w = selectActiveMove(st())!.windows[0];
+    const block = screen.getByTestId(`timeline-window-${w.id}`);
+    expect(block).toHaveAttribute('tabindex', '0');
+    expect(block).toHaveAttribute('role', 'button');
+    expect(block.getAttribute('aria-label')).toMatch(/F\d+–F\d+/);
+    expect(block).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.keyDown(block, { key: 'Enter' });
+    expect(st().selectedWindowId).toBe(w.id);
+    expect(screen.getByTestId(`timeline-window-${w.id}`)).toHaveAttribute('aria-pressed', 'true');
+    const space = fireEvent.keyDown(screen.getByTestId(`timeline-window-${w.id}`), { key: ' ' });
+    expect(space).toBe(false);
+  });
+});

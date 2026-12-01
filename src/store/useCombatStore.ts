@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { produce, type Draft } from 'immer';
 import type {
+  AnimSpeedSegment,
+  ChargeSettings,
+  ClipBinding,
   ComboInput,
   ComboLink,
   ComboRoute,
@@ -8,26 +11,41 @@ import type {
   EnemyAttackPattern,
   EnemyProfile,
   FeedbackCue,
+  FeelOptions,
   FrameWindow,
   FrameWindowType,
   HitboxVolume,
+  HitReaction,
+  HitstopSettings,
+  HurtboxVolume,
+  HurtboxWindow,
   MoveData,
   PlayerStats,
   RootMotionSegment,
+  TargetingSettings,
   WeaponArchetype,
 } from '../types/combat';
-import { HISTORY_LIMIT, STORAGE_KEY, type PlaybackSpeed, type TabId } from '../lib/constants';
+import { CORRUPT_STORAGE_KEY, HISTORY_LIMIT, STORAGE_KEY, type PlaybackSpeed, type TabId } from '../lib/constants';
 import {
   cloneMoveWithNewIds,
   cloneWeaponWithNewIds,
+  createAnimSpeedSegment,
+  createChargeSettings,
   createComboLink,
   createEnemy,
   createEnemyPattern,
   createFeedbackCue,
+  createFeelOptions,
   createHitbox,
+  createHitReaction,
+  createHitstopSettings,
+  createHurtbox,
+  createHurtboxWindow,
   createMove,
   createRootMotionSegment,
   createRoute,
+  createTargetingSettings,
+  createWarpSettings,
   createWeapon,
   createWindow,
 } from '../lib/factories';
@@ -75,6 +93,19 @@ type RoutePatch = Partial<Omit<ComboRoute, 'id'>>;
 type RootMotionPatch = Partial<Omit<RootMotionSegment, 'id'>>;
 type CuePatch = Partial<Omit<FeedbackCue, 'id'>>;
 type PatternPatch = Partial<Omit<EnemyAttackPattern, 'id'>>;
+type AnimSpeedPatch = Partial<Omit<AnimSpeedSegment, 'id'>>;
+type HurtboxWindowPatch = Partial<Omit<HurtboxWindow, 'id'>>;
+type HurtboxPatch = Partial<Omit<HurtboxVolume, 'id'>>;
+export type WarpSettings = NonNullable<TargetingSettings['warp']>;
+
+/** One entry of `applyMoveBatch`: the move with id `moveId` is replaced by `move` (its id is forced to `moveId`). */
+export interface MoveBatchEdit {
+  moveId: string;
+  move: MoveData;
+}
+
+/** Where a hurtbox lives (see `findHurtbox`). */
+export type HurtboxOwner = { kind: 'player' } | { kind: 'enemy'; enemyId: string };
 
 export interface CombatState {
   // ---- data
@@ -94,6 +125,11 @@ export interface CombatState {
   /** v2: selected root motion segment / feedback cue of the active move (timeline + inspector). */
   selectedRootMotionId: string | null;
   selectedCueId: string | null;
+  /** v3: selected anim speed segment / hurtbox window of the active move. */
+  selectedAnimSpeedId: string | null;
+  selectedHurtboxWindowId: string | null;
+  /** v3: selected hurtbox volume (player or any enemy; ids are project-wide unique, see findHurtbox). */
+  selectedHurtboxId: string | null;
   lastSavedAt: number | null;
 
   // ---- internal (do not use from UI)
@@ -110,6 +146,9 @@ export interface CombatState {
   setActiveRoute: (routeId: string | null) => void;
   selectRootMotion: (segmentId: string | null) => void;
   selectCue: (cueId: string | null) => void;
+  selectAnimSpeed: (segmentId: string | null) => void;
+  selectHurtboxWindow: (windowId: string | null) => void;
+  selectHurtbox: (hurtboxId: string | null) => void;
 
   // ---- playback (no history)
   setCurrentFrame: (frame: number) => void;
@@ -198,6 +237,57 @@ export interface CombatState {
   updateEnemyPattern: (enemyId: string, patternId: string, patch: PatternPatch, opts?: MutateOptions) => void;
   removeEnemyPattern: (enemyId: string, patternId: string) => void;
   reorderEnemyPattern: (enemyId: string, fromIndex: number, toIndex: number) => void;
+
+  // ---- v3: hit feel (all undoable; the store does not clamp, editors clamp with FEEL_LIMITS)
+  /** Enables authored hitstop (seeded from the move's legacy hitstopFrames) and/or patches it. */
+  setHitstop: (moveId: string, patch?: Partial<HitstopSettings>, opts?: MutateOptions) => void;
+  /** Back to the legacy `hitstopFrames` behaviour. */
+  clearHitstop: (moveId: string) => void;
+  setHitReaction: (moveId: string, patch?: Partial<HitReaction>, opts?: MutateOptions) => void;
+  clearHitReaction: (moveId: string) => void;
+  addAnimSpeedSegment: (moveId: string, partial?: Partial<AnimSpeedSegment>) => string | null;
+  updateAnimSpeedSegment: (moveId: string, segmentId: string, patch: AnimSpeedPatch, opts?: MutateOptions) => void;
+  removeAnimSpeedSegment: (moveId: string, segmentId: string) => void;
+  /** Replaces the binding; `null` (or an empty clipName) clears it. */
+  setClipBinding: (moveId: string, binding: ClipBinding | null, opts?: MutateOptions) => void;
+  clearClipBinding: (moveId: string) => void;
+  setCharge: (moveId: string, patch?: Partial<ChargeSettings>, opts?: MutateOptions) => void;
+  clearCharge: (moveId: string) => void;
+  /** `null` clears (legacy 10-frame buffer). */
+  setInputBuffer: (moveId: string, frames: number | null, opts?: MutateOptions) => void;
+  /** Enables / patches targeting (turn rate, tracking frames). `warp` in the patch is ignored: use setTargetingWarp. */
+  setTargeting: (moveId: string, patch?: Partial<Omit<TargetingSettings, 'warp'>>, opts?: MutateOptions) => void;
+  /** Removes targeting including its warp. */
+  clearTargeting: (moveId: string) => void;
+  /** Enables / patches motion warping (creates default targeting first when the move has none). */
+  setTargetingWarp: (moveId: string, patch?: Partial<WarpSettings>, opts?: MutateOptions) => void;
+  clearTargetingWarp: (moveId: string) => void;
+  addHurtboxWindow: (moveId: string, partial?: Partial<HurtboxWindow>) => string | null;
+  updateHurtboxWindow: (moveId: string, windowId: string, patch: HurtboxWindowPatch, opts?: MutateOptions) => void;
+  removeHurtboxWindow: (moveId: string, windowId: string) => void;
+  /**
+   * Adds a hurtbox and selects it. On an enemy without authored hurtboxes the first add is the body
+   * capsule; when the first added volume is NOT the default body (other shape / size / place / ×),
+   * the implicit default body is materialised first so body hits keep landing (one undo step).
+   */
+  addEnemyHurtbox: (enemyId: string, partial?: Partial<HurtboxVolume>) => string | null;
+  updateEnemyHurtbox: (enemyId: string, hurtboxId: string, patch: HurtboxPatch, opts?: MutateOptions) => void;
+  removeEnemyHurtbox: (enemyId: string, hurtboxId: string) => void;
+  /** Same first-add rule as `addEnemyHurtbox` on `project.playerHurtboxes`. */
+  addPlayerHurtbox: (partial?: Partial<HurtboxVolume>) => string;
+  updatePlayerHurtbox: (hurtboxId: string, patch: HurtboxPatch, opts?: MutateOptions) => void;
+  removePlayerHurtbox: (hurtboxId: string) => void;
+  /** Merges into project.feelOptions (created from the all-1 defaults when absent). */
+  setFeelOptions: (patch: Partial<FeelOptions>, opts?: MutateOptions) => void;
+  /** Removes project.feelOptions (= all 1, legacy). */
+  clearFeelOptions: () => void;
+  /**
+   * Replaces a whole move in place (id kept). One undo step; rapid calls with the same
+   * `opts.coalesceKey` merge into one step (drag gestures). Returns false for an unknown move.
+   */
+  replaceMove: (moveId: string, nextMove: MoveData, label?: string, opts?: MutateOptions) => boolean;
+  /** Replaces many moves at once as ONE undo step. Unknown ids are skipped. Returns the number replaced. */
+  applyMoveBatch: (label: string, edits: readonly MoveBatchEdit[]) => number;
 }
 
 // ----------------------------------------------------------------------------- helpers
@@ -214,6 +304,33 @@ function draftWeapon(d: Draft<CombatProject>, weaponId: string): Draft<WeaponArc
   return d.weapons.find((w) => w.id === weaponId);
 }
 
+/**
+ * Object.assign that DELETES keys whose patch value is `undefined`, so optional fields can be cleared
+ * with `{ field: undefined }` (window.condition, cue.trigger, link.direction, player.guard, ...).
+ */
+function assignPatch(target: object, patch: object): void {
+  const t = target as Record<string, unknown>;
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) delete t[k];
+    else t[k] = v;
+  }
+}
+
+/** Finds a hurtbox by id in project.playerHurtboxes or any enemy's hurtboxes. */
+export function findHurtbox(
+  project: CombatProject,
+  hurtboxId: string | null | undefined,
+): { owner: HurtboxOwner; hurtbox: HurtboxVolume } | undefined {
+  if (!hurtboxId) return undefined;
+  const p = project.playerHurtboxes?.find((h) => h.id === hurtboxId);
+  if (p) return { owner: { kind: 'player' }, hurtbox: p };
+  for (const e of project.enemies) {
+    const h = e.hurtboxes?.find((x) => x.id === hurtboxId);
+    if (h) return { owner: { kind: 'enemy', enemyId: e.id }, hurtbox: h };
+  }
+  return undefined;
+}
+
 /** Re-derives UI state that depends on the project (frame clamp, stale selections). */
 function deriveUi(state: CombatState, project: CombatProject): Partial<CombatState> {
   const p = sanitizeSelection(project);
@@ -227,6 +344,11 @@ function deriveUi(state: CombatState, project: CombatProject): Partial<CombatSta
   if (state.selectedHitboxId && !move?.hitboxes.some((h) => h.id === state.selectedHitboxId)) out.selectedHitboxId = null;
   if (state.selectedRootMotionId && !move?.rootMotion?.some((r) => r.id === state.selectedRootMotionId)) out.selectedRootMotionId = null;
   if (state.selectedCueId && !move?.feedbackCues?.some((c) => c.id === state.selectedCueId)) out.selectedCueId = null;
+  if (state.selectedAnimSpeedId && !move?.animSpeed?.some((a) => a.id === state.selectedAnimSpeedId)) out.selectedAnimSpeedId = null;
+  if (state.selectedHurtboxWindowId && !move?.hurtboxWindows?.some((h) => h.id === state.selectedHurtboxWindowId)) {
+    out.selectedHurtboxWindowId = null;
+  }
+  if (state.selectedHurtboxId && !findHurtbox(p, state.selectedHurtboxId)) out.selectedHurtboxId = null;
   if (state.activeRouteId && !weapon?.comboRoutes.some((r) => r.id === state.activeRouteId)) {
     out.activeRouteId = weapon?.comboRoutes[0]?.id ?? null;
   } else if (!state.activeRouteId && weapon?.comboRoutes.length) {
@@ -260,16 +382,59 @@ function restoreWithSelection(snapshot: CombatProject, current: CombatProject): 
 
 // ----------------------------------------------------------------------------- persistence
 
-export function loadProjectFromStorage(): CombatProject | null {
+export interface StoredProjectRead {
+  /** The restored project, or null (nothing stored / unreadable). */
+  project: CombatProject | null;
+  /** True when something WAS stored but could not be parsed / normalized into a usable project. */
+  corrupt: boolean;
+  /** The raw stored string (null when nothing was stored or storage is unavailable). */
+  raw: string | null;
+}
+
+/** Reads the autosave and tells "nothing saved" apart from "saved but unreadable". */
+export function readStoredProject(): StoredProjectRead {
+  let raw: string | null = null;
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    const text = window.localStorage.getItem(STORAGE_KEY);
-    if (!text) return null;
-    const res = parseProjectJSON(text);
-    return res.ok && res.project.weapons.length > 0 ? res.project : null;
+    if (typeof window === 'undefined' || !window.localStorage) return { project: null, corrupt: false, raw: null };
+    raw = window.localStorage.getItem(STORAGE_KEY);
   } catch {
-    return null;
+    return { project: null, corrupt: false, raw: null };
   }
+  if (!raw) return { project: null, corrupt: false, raw };
+  try {
+    const res = parseProjectJSON(raw);
+    if (res.ok && res.project.weapons.length > 0) return { project: res.project, corrupt: false, raw };
+  } catch {
+    // fall through: unreadable
+  }
+  return { project: null, corrupt: true, raw };
+}
+
+export function loadProjectFromStorage(): CombatProject | null {
+  return readStoredProject().project;
+}
+
+/**
+ * Keeps an unreadable autosave before anything can overwrite it: copies the raw string to
+ * CORRUPT_STORAGE_KEY and warns the user (toast). Returns whether the backup was written.
+ */
+function backupCorruptAutosave(raw: string): boolean {
+  let ok = false;
+  try {
+    window.localStorage.setItem(CORRUPT_STORAGE_KEY, raw);
+    ok = true;
+  } catch {
+    ok = false;
+  }
+  notify(
+    'warning',
+    '저장된 프로젝트를 읽을 수 없습니다',
+    ok
+      ? `샘플 프로젝트로 시작합니다. 읽지 못한 원본은 브라우저 저장소 "${CORRUPT_STORAGE_KEY}"에 백업해 두었습니다.`
+      : '샘플 프로젝트로 시작합니다. 원본 백업에도 실패했습니다 (저장 공간 부족).',
+    12000,
+  );
+  return ok;
 }
 
 export function saveProjectToStorage(project: CombatProject): boolean {
@@ -282,7 +447,9 @@ export function saveProjectToStorage(project: CombatProject): boolean {
 }
 
 function initialProject(): CombatProject {
-  return sanitizeSelection(loadProjectFromStorage() ?? createDefaultProject());
+  const read = readStoredProject();
+  if (read.corrupt && read.raw !== null) backupCorruptAutosave(read.raw);
+  return sanitizeSelection(read.project ?? createDefaultProject());
 }
 
 function initialData(project: CombatProject) {
@@ -301,6 +468,9 @@ function initialData(project: CombatProject) {
     activeRouteId: weapon?.comboRoutes[0]?.id ?? null,
     selectedRootMotionId: null,
     selectedCueId: null,
+    selectedAnimSpeedId: null,
+    selectedHurtboxWindowId: null,
+    selectedHurtboxId: null,
     lastSavedAt: null,
     _batch: null,
     _lastCoalesce: null,
@@ -358,6 +528,8 @@ export const useCombatStore = create<CombatState>()((set, get) => {
         selectedHitboxId: null,
         selectedRootMotionId: null,
         selectedCueId: null,
+        selectedAnimSpeedId: null,
+        selectedHurtboxWindowId: null,
         activeRouteId: weapon.comboRoutes[0]?.id ?? null,
       });
       setSelection({ activeWeaponId: weaponId, activeMoveId: weapon.moves[0]?.id ?? null });
@@ -375,6 +547,8 @@ export const useCombatStore = create<CombatState>()((set, get) => {
         selectedHitboxId: null,
         selectedRootMotionId: null,
         selectedCueId: null,
+        selectedAnimSpeedId: null,
+        selectedHurtboxWindowId: null,
         ...(weaponChanged ? { activeRouteId: found.weapon.comboRoutes[0]?.id ?? null } : {}),
       });
       setSelection({ activeWeaponId: found.weapon.id, activeMoveId: moveId });
@@ -390,6 +564,9 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     setActiveRoute: (routeId) => set({ activeRouteId: routeId }),
     selectRootMotion: (segmentId) => set({ selectedRootMotionId: segmentId }),
     selectCue: (cueId) => set({ selectedCueId: cueId }),
+    selectAnimSpeed: (segmentId) => set({ selectedAnimSpeedId: segmentId }),
+    selectHurtboxWindow: (windowId) => set({ selectedHurtboxWindowId: windowId }),
+    selectHurtbox: (hurtboxId) => set({ selectedHurtboxId: hurtboxId }),
 
     // ------------------------------------------------------------ playback
     setCurrentFrame: (frame) => {
@@ -500,6 +677,9 @@ export const useCombatStore = create<CombatState>()((set, get) => {
         selectedWindowId: null,
         selectedRootMotionId: null,
         selectedCueId: null,
+        selectedAnimSpeedId: null,
+        selectedHurtboxWindowId: null,
+        selectedHurtboxId: null,
         activeRouteId: weapon?.comboRoutes[0]?.id ?? null,
         past: pushPast(s.past, { project: s.project, label, at: Date.now() }),
         future: [],
@@ -580,7 +760,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     updateWeapon: (weaponId, patch, opts) =>
       commit('Edit weapon', (d) => {
         const w = draftWeapon(d, weaponId);
-        if (w) Object.assign(w, patch);
+        if (w) assignPatch(w, patch);
       }, opts),
 
     removeWeapon: (weaponId) => {
@@ -634,7 +814,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     updateMove: (moveId, patch, opts) =>
       commit('Edit move', (d) => {
         const m = draftMove(d, moveId);
-        if (m) Object.assign(m, patch);
+        if (m) assignPatch(m, patch);
       }, opts),
 
     mutateMove: (moveId, label, recipe, opts) =>
@@ -688,7 +868,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     updateWindow: (moveId, windowId, patch, opts) =>
       commit('Edit frame window', (d) => {
         const w = draftMove(d, moveId)?.windows.find((x) => x.id === windowId);
-        if (w) Object.assign(w, patch);
+        if (w) assignPatch(w, patch);
       }, opts),
 
     removeWindow: (moveId, windowId) =>
@@ -735,13 +915,16 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     updateHitbox: (moveId, hitboxId, patch, opts) =>
       commit('Edit hitbox', (d) => {
         const h = draftMove(d, moveId)?.hitboxes.find((x) => x.id === hitboxId);
-        if (h) Object.assign(h, patch);
+        if (h) assignPatch(h, patch);
       }, opts),
 
     removeHitbox: (moveId, hitboxId) =>
       commit('Delete hitbox', (d) => {
         const m = draftMove(d, moveId);
-        if (m) m.hitboxes = m.hitboxes.filter((h) => h.id !== hitboxId);
+        if (!m) return;
+        m.hitboxes = m.hitboxes.filter((h) => h.id !== hitboxId);
+        // v3: a cue filtered on the deleted hitbox falls back to "any hitbox of the move"
+        for (const c of m.feedbackCues ?? []) if (c.hitboxId === hitboxId) delete c.hitboxId;
       }),
 
     // ------------------------------------------------------------ combos
@@ -762,8 +945,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
       commit('Edit combo link', (d) => {
         const l = draftMove(d, sourceMoveId)?.nextCombos.find((x) => x.id === linkId);
         if (!l) return;
-        Object.assign(l, patch);
-        if ('cancelFrame' in patch && patch.cancelFrame === undefined) delete l.cancelFrame;
+        assignPatch(l, patch);
       }, opts),
 
     removeComboLink: (sourceMoveId, linkId) =>
@@ -785,7 +967,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     updateRoute: (weaponId, routeId, patch, opts) =>
       commit('Edit combo route', (d) => {
         const r = draftWeapon(d, weaponId)?.comboRoutes.find((x) => x.id === routeId);
-        if (r) Object.assign(r, patch);
+        if (r) assignPatch(r, patch);
       }, opts),
 
     removeRoute: (weaponId, routeId) =>
@@ -809,6 +991,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
       if (!src) return null;
       const copy: EnemyProfile = { ...structuredClone(src), id: createId('enm'), name: `${src.name} (Copy)` };
       if (copy.patterns) copy.patterns = copy.patterns.map((p) => ({ ...p, id: createId('pat') }));
+      if (copy.hurtboxes) copy.hurtboxes = copy.hurtboxes.map((h) => ({ ...h, id: createId('hurt') }));
       commit('Duplicate enemy', (d) => {
         const idx = d.enemies.findIndex((e) => e.id === enemyId);
         d.enemies.splice(idx + 1, 0, copy);
@@ -820,7 +1003,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     updateEnemy: (enemyId, patch, opts) =>
       commit('Edit enemy', (d) => {
         const e = d.enemies.find((x) => x.id === enemyId);
-        if (e) Object.assign(e, patch);
+        if (e) assignPatch(e, patch);
       }, opts),
 
     removeEnemy: (enemyId) => {
@@ -835,7 +1018,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
 
     updatePlayer: (patch, opts) =>
       commit('Edit player stats', (d) => {
-        Object.assign(d.player, patch);
+        assignPatch(d.player, patch);
       }, opts),
 
     // ------------------------------------------------------------ v2: root motion
@@ -857,7 +1040,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
     updateRootMotionSegment: (moveId, segmentId, patch, opts) =>
       commit('Edit root motion', (d) => {
         const r = draftMove(d, moveId)?.rootMotion?.find((x) => x.id === segmentId);
-        if (r) Object.assign(r, patch);
+        if (r) assignPatch(r, patch);
       }, opts),
 
     removeRootMotionSegment: (moveId, segmentId) =>
@@ -884,9 +1067,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
       commit('Edit feedback cue', (d) => {
         const c = draftMove(d, moveId)?.feedbackCues?.find((x) => x.id === cueId);
         if (!c) return;
-        Object.assign(c, patch);
-        if ('durationFrames' in patch && patch.durationFrames === undefined) delete c.durationFrames;
-        if ('pitch' in patch && patch.pitch === undefined) delete c.pitch;
+        assignPatch(c, patch);
       }, opts),
 
     removeFeedbackCue: (moveId, cueId) =>
@@ -942,8 +1123,7 @@ export const useCombatStore = create<CombatState>()((set, get) => {
       commit('Edit enemy pattern', (d) => {
         const p = d.enemies.find((x) => x.id === enemyId)?.patterns?.find((x) => x.id === patternId);
         if (!p) return;
-        Object.assign(p, patch);
-        if ('phaseThresholdHpPct' in patch && patch.phaseThresholdHpPct === undefined) delete p.phaseThresholdHpPct;
+        assignPatch(p, patch);
       }, opts),
 
     removeEnemyPattern: (enemyId, patternId) =>
@@ -960,9 +1140,300 @@ export const useCombatStore = create<CombatState>()((set, get) => {
         const [p] = list.splice(fromIndex, 1);
         list.splice(toIndex, 0, p);
       }),
+
+    // ------------------------------------------------------------ v3: hitstop & hit reaction
+    setHitstop: (moveId, patch = {}, opts) =>
+      commit('Edit hitstop', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        if (!m.hitstop) m.hitstop = createHitstopSettings(m);
+        assignPatch(m.hitstop, patch);
+      }, opts),
+
+    clearHitstop: (moveId) =>
+      commit('Use legacy hitstop', (d) => {
+        const m = draftMove(d, moveId);
+        if (m?.hitstop) delete m.hitstop;
+      }),
+
+    setHitReaction: (moveId, patch = {}, opts) =>
+      commit('Edit hit reaction', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        if (!m.hitReaction) m.hitReaction = createHitReaction();
+        assignPatch(m.hitReaction, patch);
+      }, opts),
+
+    clearHitReaction: (moveId) =>
+      commit('Clear hit reaction', (d) => {
+        const m = draftMove(d, moveId);
+        if (m?.hitReaction) delete m.hitReaction;
+      }),
+
+    // ------------------------------------------------------------ v3: anim speed
+    addAnimSpeedSegment: (moveId, partial) => {
+      const found = findMove(get().project, moveId);
+      if (!found) return null;
+      const last = Math.max(0, found.move.totalFrames - 1);
+      const startFrame = Math.min(partial?.startFrame ?? get().currentFrame, last);
+      const seg = createAnimSpeedSegment({ startFrame, endFrame: Math.min(last, startFrame + 7), ...partial });
+      commit('Add anim speed', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        (m.animSpeed ??= []).push(seg);
+      });
+      set({ selectedAnimSpeedId: seg.id });
+      return seg.id;
+    },
+
+    updateAnimSpeedSegment: (moveId, segmentId, patch, opts) =>
+      commit('Edit anim speed', (d) => {
+        const a = draftMove(d, moveId)?.animSpeed?.find((x) => x.id === segmentId);
+        if (a) assignPatch(a, patch);
+      }, opts),
+
+    removeAnimSpeedSegment: (moveId, segmentId) =>
+      commit('Delete anim speed', (d) => {
+        const m = draftMove(d, moveId);
+        if (m?.animSpeed) m.animSpeed = m.animSpeed.filter((a) => a.id !== segmentId);
+      }),
+
+    // ------------------------------------------------------------ v3: clip binding, charge, input buffer
+    setClipBinding: (moveId, binding, opts) =>
+      commit(binding?.clipName ? 'Bind clip' : 'Unbind clip', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        if (!binding?.clipName) {
+          if (m.clipBinding) delete m.clipBinding;
+          return;
+        }
+        const next: ClipBinding = { clipName: binding.clipName };
+        if (binding.startTimeSec !== undefined) next.startTimeSec = binding.startTimeSec;
+        m.clipBinding = next;
+      }, opts),
+
+    clearClipBinding: (moveId) => get().setClipBinding(moveId, null),
+
+    setCharge: (moveId, patch = {}, opts) =>
+      commit('Edit charge', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        if (!m.charge) m.charge = createChargeSettings();
+        assignPatch(m.charge, patch);
+      }, opts),
+
+    clearCharge: (moveId) =>
+      commit('Remove charge', (d) => {
+        const m = draftMove(d, moveId);
+        if (m?.charge) delete m.charge;
+      }),
+
+    setInputBuffer: (moveId, frames, opts) =>
+      commit('Edit input buffer', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        if (frames === null || !Number.isFinite(frames)) {
+          if (m.inputBufferFrames !== undefined) delete m.inputBufferFrames;
+        } else {
+          m.inputBufferFrames = frames;
+        }
+      }, opts),
+
+    // ------------------------------------------------------------ v3: targeting & motion warp
+    setTargeting: (moveId, patch = {}, opts) =>
+      commit('Edit targeting', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        if (!m.targeting) m.targeting = createTargetingSettings();
+        const rest: Partial<TargetingSettings> = { ...patch };
+        delete rest.warp;
+        assignPatch(m.targeting, rest);
+      }, opts),
+
+    clearTargeting: (moveId) =>
+      commit('Remove targeting', (d) => {
+        const m = draftMove(d, moveId);
+        if (m?.targeting) delete m.targeting;
+      }),
+
+    setTargetingWarp: (moveId, patch = {}, opts) =>
+      commit('Edit motion warp', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        if (!m.targeting) m.targeting = createTargetingSettings();
+        if (!m.targeting.warp) m.targeting.warp = createWarpSettings();
+        assignPatch(m.targeting.warp, patch);
+      }, opts),
+
+    clearTargetingWarp: (moveId) =>
+      commit('Remove motion warp', (d) => {
+        const t = draftMove(d, moveId)?.targeting;
+        if (t?.warp) delete t.warp;
+      }),
+
+    // ------------------------------------------------------------ v3: hurtbox windows (move)
+    addHurtboxWindow: (moveId, partial) => {
+      const found = findMove(get().project, moveId);
+      if (!found) return null;
+      const last = Math.max(0, found.move.totalFrames - 1);
+      const startFrame = Math.min(partial?.startFrame ?? get().currentFrame, last);
+      const win = createHurtboxWindow({ startFrame, endFrame: Math.min(last, startFrame + 11), ...partial });
+      commit('Add hurtbox window', (d) => {
+        const m = draftMove(d, moveId);
+        if (!m) return;
+        (m.hurtboxWindows ??= []).push(win);
+      });
+      set({ selectedHurtboxWindowId: win.id });
+      return win.id;
+    },
+
+    updateHurtboxWindow: (moveId, windowId, patch, opts) =>
+      commit('Edit hurtbox window', (d) => {
+        const h = draftMove(d, moveId)?.hurtboxWindows?.find((x) => x.id === windowId);
+        if (h) assignPatch(h, patch);
+      }, opts),
+
+    removeHurtboxWindow: (moveId, windowId) =>
+      commit('Delete hurtbox window', (d) => {
+        const m = draftMove(d, moveId);
+        if (m?.hurtboxWindows) m.hurtboxWindows = m.hurtboxWindows.filter((h) => h.id !== windowId);
+      }),
+
+    // ------------------------------------------------------------ v3: hurtbox volumes (enemy / player)
+    addEnemyHurtbox: (enemyId, partial) => {
+      const enemy = findEnemy(get().project, enemyId);
+      if (!enemy) return null;
+      const added = hurtboxesToAdd(enemy.hurtboxes?.length ?? 0, partial);
+      const hb = added[added.length - 1];
+      commit('Add enemy hurtbox', (d) => {
+        const e = d.enemies.find((x) => x.id === enemyId);
+        if (e) (e.hurtboxes ??= []).push(...added);
+      });
+      set({ selectedHurtboxId: hb.id });
+      return hb.id;
+    },
+
+    updateEnemyHurtbox: (enemyId, hurtboxId, patch, opts) =>
+      commit('Edit enemy hurtbox', (d) => {
+        const h = d.enemies.find((x) => x.id === enemyId)?.hurtboxes?.find((x) => x.id === hurtboxId);
+        if (h) assignPatch(h, patch);
+      }, opts),
+
+    removeEnemyHurtbox: (enemyId, hurtboxId) =>
+      commit('Delete enemy hurtbox', (d) => {
+        const e = d.enemies.find((x) => x.id === enemyId);
+        if (e?.hurtboxes) e.hurtboxes = e.hurtboxes.filter((h) => h.id !== hurtboxId);
+      }),
+
+    addPlayerHurtbox: (partial) => {
+      const added = hurtboxesToAdd(get().project.playerHurtboxes?.length ?? 0, partial);
+      const hb = added[added.length - 1];
+      commit('Add player hurtbox', (d) => {
+        (d.playerHurtboxes ??= []).push(...added);
+      });
+      set({ selectedHurtboxId: hb.id });
+      return hb.id;
+    },
+
+    updatePlayerHurtbox: (hurtboxId, patch, opts) =>
+      commit('Edit player hurtbox', (d) => {
+        const h = d.playerHurtboxes?.find((x) => x.id === hurtboxId);
+        if (h) assignPatch(h, patch);
+      }, opts),
+
+    removePlayerHurtbox: (hurtboxId) =>
+      commit('Delete player hurtbox', (d) => {
+        if (d.playerHurtboxes) d.playerHurtboxes = d.playerHurtboxes.filter((h) => h.id !== hurtboxId);
+      }),
+
+    // ------------------------------------------------------------ v3: feel options
+    setFeelOptions: (patch, opts) =>
+      commit('Edit feel options', (d) => {
+        if (!d.feelOptions) d.feelOptions = createFeelOptions();
+        assignPatch(d.feelOptions, patch);
+      }, opts),
+
+    clearFeelOptions: () =>
+      commit('Reset feel options', (d) => {
+        if (d.feelOptions) delete d.feelOptions;
+      }),
+
+    // ------------------------------------------------------------ v3: whole-move replacement (A/B swap, batch edit)
+    replaceMove: (moveId, nextMove, label = 'Replace move', opts) => {
+      if (!findMove(get().project, moveId)) return false;
+      commit(
+        label,
+        (d) => {
+          for (const w of d.weapons) {
+            const idx = w.moves.findIndex((m) => m.id === moveId);
+            if (idx >= 0) {
+              w.moves[idx] = { ...nextMove, id: moveId } as Draft<MoveData>;
+              return;
+            }
+          }
+        },
+        opts,
+      );
+      return true;
+    },
+
+    applyMoveBatch: (label, edits) => {
+      const p = get().project;
+      const valid = edits.filter((e) => !!findMove(p, e.moveId));
+      if (valid.length === 0) return 0;
+      commit(label, (d) => {
+        for (const e of valid) {
+          for (const w of d.weapons) {
+            const idx = w.moves.findIndex((m) => m.id === e.moveId);
+            if (idx >= 0) {
+              w.moves[idx] = { ...e.move, id: e.moveId } as Draft<MoveData>;
+              break;
+            }
+          }
+        }
+      });
+      return valid.length;
+    },
   };
 });
 
+/**
+ * New hurtbox for an owner that already has `count` hurtboxes. The first one is the default body
+ * capsule (adding it does not change hit results vs. the implicit default); later ones are a small
+ * head-height weak point (x1.5 damage) to be moved / resized where needed.
+ */
+function newHurtbox(count: number, partial?: Partial<HurtboxVolume>): HurtboxVolume {
+  if (count === 0) return createHurtbox(partial);
+  return createHurtbox({
+    name: `Weak Point ${count}`,
+    shape: 'sphere',
+    position: [0, 1.6, 0],
+    scale: [0.15, 0.15, 0.15],
+    damageMultiplier: 1.5,
+    ...partial,
+  });
+}
+
+/** Hit-relevant fields of a hurtbox (everything but id / name). */
+const HURTBOX_GEOMETRY_KEYS = ['shape', 'position', 'rotation', 'scale', 'damageMultiplier', 'attachBone'] as const;
+
+/** True when `v` hits exactly like the default body capsule (the implicit hurtbox of an owner without any). */
+function isDefaultBody(v: HurtboxVolume): boolean {
+  const body = createHurtbox();
+  return HURTBOX_GEOMETRY_KEYS.every((k) => JSON.stringify(v[k]) === JSON.stringify(body[k]));
+}
+
+/**
+ * Volumes to append for one "add hurtbox" on an owner that has `count` authored volumes. The added
+ * volume is last. With none authored the owner is hit through the implicit default body; when the
+ * new volume is not that body, the body is materialised first so adding e.g. a weak point never
+ * makes body hits vanish.
+ */
+function hurtboxesToAdd(count: number, partial?: Partial<HurtboxVolume>): HurtboxVolume[] {
+  const hb = newHurtbox(count, partial);
+  if (count > 0 || isDefaultBody(hb)) return [hb];
+  return [createHurtbox(), hb];
+}
 
 // ----------------------------------------------------------------------------- selectors
 
@@ -973,6 +1444,9 @@ export const selectActiveRoute = (s: CombatState): ComboRoute | undefined =>
   selectActiveWeapon(s)?.comboRoutes.find((r) => r.id === s.activeRouteId);
 export const selectCanUndo = (s: CombatState): boolean => s.past.length > 0;
 export const selectCanRedo = (s: CombatState): boolean => s.future.length > 0;
+/** v3: the selected hurtbox and its owner (player / enemy), or undefined. */
+export const selectSelectedHurtbox = (s: CombatState): { owner: HurtboxOwner; hurtbox: HurtboxVolume } | undefined =>
+  findHurtbox(s.project, s.selectedHurtboxId);
 
 export const useActiveWeapon = (): WeaponArchetype | undefined => useCombatStore(selectActiveWeapon);
 export const useActiveMove = (): MoveData | undefined => useCombatStore(selectActiveMove);

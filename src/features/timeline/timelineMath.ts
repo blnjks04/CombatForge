@@ -237,3 +237,48 @@ export function readableTextColor(hex: string): string {
   // 0.179 is where black and white text have equal contrast
   return lum > 0.179 ? '#0b0f16' : '#f8fafc';
 }
+
+// ---------------------------------------------------------------- non-overlapping ranges (anim speed)
+
+/**
+ * Keeps a dragged range from overlapping its neighbours. `orig` = the range at pointer-down,
+ * `others` = the other ranges of the same list. The free gap around `orig` bounds the result
+ * (move: shifted inside the gap, length kept; start / end: clamped to the gap).
+ */
+export function constrainToGap(next: FrameRange, orig: FrameRange, others: readonly FrameRange[], mode: DragMode, totalFrames: number): FrameRange {
+  const last = lastFrameIndex(totalFrames);
+  let lo = 0;
+  let hi = last;
+  for (const o of others) {
+    const s = Math.min(o.startFrame, o.endFrame);
+    const e = Math.max(o.startFrame, o.endFrame);
+    if (e < orig.startFrame) lo = Math.max(lo, e + 1);
+    else if (s > orig.endFrame) hi = Math.min(hi, s - 1);
+  }
+  if (hi < lo) return { startFrame: orig.startFrame, endFrame: orig.endFrame };
+  if (mode === 'move') {
+    const len = next.endFrame - next.startFrame + 1;
+    if (len > hi - lo + 1) return { startFrame: orig.startFrame, endFrame: orig.endFrame };
+    const s = clampNum(next.startFrame, lo, hi - len + 1);
+    return { startFrame: s, endFrame: s + len - 1 };
+  }
+  if (mode === 'start') return { startFrame: clampNum(next.startFrame, lo, next.endFrame), endFrame: next.endFrame };
+  return { startFrame: next.startFrame, endFrame: clampNum(next.endFrame, next.startFrame, hi) };
+}
+
+/**
+ * Range for a new item clicked at `frame` that must not overlap `others`: starts at `frame`, ends
+ * before the next item (max `length` frames). null when `frame` is already covered.
+ */
+export function freeRangeAt(frame: number, others: readonly FrameRange[], totalFrames: number, length: number): FrameRange | null {
+  const last = lastFrameIndex(totalFrames);
+  const f = clampNum(Math.round(frame), 0, last);
+  let end = Math.min(last, f + Math.max(1, Math.round(length)) - 1);
+  for (const o of others) {
+    const s = Math.min(o.startFrame, o.endFrame);
+    const e = Math.max(o.startFrame, o.endFrame);
+    if (f >= s && f <= e) return null;
+    if (s > f) end = Math.min(end, s - 1);
+  }
+  return { startFrame: f, endFrame: end };
+}

@@ -68,8 +68,13 @@
   .btn {
     @apply inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded border border-forge-600 bg-forge-800 px-2.5 text-xs font-medium whitespace-nowrap text-slate-200 transition-colors select-none hover:border-forge-500 hover:bg-forge-700 focus-visible:ring-2 focus-visible:ring-ember-500/60 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40;
   }
+  /* white on ember-700 = 5.2:1 (ember-600 was 3.6:1, ember-500 2.8:1); hover darkens instead of lightening */
   .btn-primary {
-    @apply border-ember-500 bg-ember-600 text-white hover:border-ember-400 hover:bg-ember-500;
+    @apply border-ember-500 bg-ember-700 text-white hover:border-ember-400 hover:bg-[#a9380a];
+  }
+  /* selected segment / tab in a segmented control (main tabs, export targets) */
+  .seg-active {
+    @apply bg-ember-700 text-white shadow;
   }
   .btn-ghost {
     @apply border-transparent bg-transparent hover:border-transparent hover:bg-forge-700;
@@ -94,22 +99,38 @@
     @apply text-[11px] font-medium text-slate-400;
   }
   .badge {
-    @apply inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide whitespace-nowrap uppercase;
+    @apply inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] leading-none font-semibold tracking-wide whitespace-nowrap uppercase;
     background: var(--color-forge-700);
     color: var(--color-slate-300);
   }
   .kbd {
-    @apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-forge-500 bg-forge-800 px-1 font-mono text-[10px] text-slate-300;
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-forge-500 bg-forge-800 px-1 font-mono text-[11px] text-slate-300;
   }
+  /* The input box is 16px tall (easier to grab); the visible track stays a 6px bar. */
   .range {
-    @apply h-1.5 w-full cursor-pointer appearance-none rounded-full bg-forge-700;
+    @apply h-4 w-full cursor-pointer appearance-none rounded-full bg-transparent;
     accent-color: var(--color-ember-500);
   }
+  .range::-webkit-slider-runnable-track {
+    @apply h-1.5 rounded-full bg-forge-700;
+  }
+  .range::-moz-range-track {
+    @apply h-1.5 rounded-full bg-forge-700;
+  }
   .range::-webkit-slider-thumb {
-    @apply h-3.5 w-3.5 appearance-none rounded-full border-2 border-forge-950 bg-ember-500;
+    @apply -mt-1 h-3.5 w-3.5 appearance-none rounded-full border-2 border-forge-950 bg-ember-500;
   }
   .range::-moz-range-thumb {
     @apply h-3 w-3 rounded-full border-2 border-forge-950 bg-ember-500;
+  }
+  .range:focus-visible {
+    outline: none;
+  }
+  .range:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ember-400) 70%, transparent);
+  }
+  .range:focus-visible::-moz-range-thumb {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ember-400) 70%, transparent);
   }
   .num {
     font-variant-numeric: tabular-nums;
@@ -222,11 +243,58 @@
   }
 }
 
+/*
+ * Legibility floor: nothing renders below 11px. Unlayered, so it wins over the Tailwind utilities
+ * that panels still use for dense labels (text-[7px] … text-[10.5px]); new code should simply use
+ * text-[11px] / text-xs. Only class-based sizes are caught (inline SVG / chart font sizes are not).
+ */
+[class*='text-[7'],
+[class*='text-[8'],
+[class*='text-[9'],
+[class*='text-[10px]'],
+[class*='text-[10.5px]'],
+.react-flow__attribution {
+  font-size: 11px;
+}
+
+/*
+ * Combo graph keyboard focus: React Flow nodes / edges are focusable (Tab) but drew no indicator.
+ * Nodes get the app's outline; edges (SVG groups, where outline does not render) thicken in ember.
+ */
+.react-flow__node:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-ember-500) 75%, transparent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.react-flow__edge:focus-visible {
+  outline: none;
+}
+.react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: var(--color-ember-400) !important;
+  stroke-width: 3px !important;
+}
+
+/*
+ * Reduced motion: UI transitions / animations only. The 3D previews and the hit-feel overlays
+ * (shake, flash, slow-mo) are governed by the project's Feel options, not by this media query.
+ */
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
   .toast-enter,
   .toast-exit,
+  .toast-progress,
   .modal-backdrop,
-  .modal-card {
-    animation: none;
+  .modal-card,
+  .animate-pulse,
+  .animate-spin,
+  .animate-ping,
+  .animate-bounce {
+    animation: none !important;
   }
 }

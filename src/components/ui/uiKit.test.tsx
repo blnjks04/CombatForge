@@ -6,6 +6,7 @@ import { createEmptyProject } from '../../lib/factories';
 import { DEFAULT_PRESET_ID } from '../../data/presets/defaultPresets';
 import { notify, useToastStore } from '../../lib/notify';
 import { ErrorBoundary } from './ErrorBoundary';
+import { plural } from './format';
 import { ShortcutHelp } from './ShortcutHelp';
 import { Splitter } from './Splitter';
 import { Toaster } from './Toaster';
@@ -57,6 +58,40 @@ describe('ErrorBoundary', () => {
     expect(DEFAULT_PRESET_ID).toBe('soulslike_sample');
     expect(screen.getByTestId('bomb-ok')).toBeInTheDocument();
     err.mockRestore();
+  });
+
+  it('retries by itself when the project changes (e.g. an undo removed the bad data)', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <ErrorBoundary name="Timeline" id="timeline">
+        <Bomb />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByTestId('error-boundary-timeline')).toBeInTheDocument();
+    // still broken: a project change re-mounts, crashes again and shows the fallback again (no loop)
+    act(() => useCombatStore.getState().renameProject('still broken'));
+    expect(screen.getByTestId('error-boundary-timeline')).toBeInTheDocument();
+    expect(screen.getByTestId('btn-error-retry')).toBeInTheDocument();
+    // fixed by the next change: no click needed
+    shouldThrow = false;
+    act(() => useCombatStore.getState().undo());
+    expect(screen.getByTestId('bomb-ok')).toBeInTheDocument();
+    expect(screen.queryByTestId('error-boundary-timeline')).toBeNull();
+    // healthy boundary: further changes do not re-mount the subtree
+    const ok = screen.getByTestId('bomb-ok');
+    act(() => useCombatStore.getState().renameProject('renamed'));
+    expect(screen.getByTestId('bomb-ok')).toBe(ok);
+    err.mockRestore();
+  });
+});
+
+describe('plural', () => {
+  it('uses the singular only for exactly one', () => {
+    expect(plural(1, 'move')).toBe('1 move');
+    expect(plural(0, 'move')).toBe('0 moves');
+    expect(plural(7, 'move')).toBe('7 moves');
+    expect(plural(1, 'entry', 'entries')).toBe('1 entry');
+    expect(plural(3, 'entry', 'entries')).toBe('3 entries');
   });
 });
 

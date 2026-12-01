@@ -25,6 +25,7 @@ describe('project presets', () => {
       'greatsword_only',
       'katana_only',
       'twin_daggers_only',
+      'feel_showcase',
       'blank_project',
     ]);
     expect(getPresetById('nope')).toBeUndefined();
@@ -114,7 +115,7 @@ describe('project presets', () => {
   });
 
   it('build() is deterministic', () => {
-    for (const id of ['soulslike_sample', 'greatsword_only', 'katana_only', 'twin_daggers_only']) {
+    for (const id of ['soulslike_sample', 'greatsword_only', 'katana_only', 'twin_daggers_only', 'feel_showcase']) {
       expect(JSON.stringify(getPresetById(id)!.build())).toBe(JSON.stringify(getPresetById(id)!.build()));
     }
   });

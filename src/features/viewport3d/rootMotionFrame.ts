@@ -13,8 +13,9 @@
  * keep the exact previous code path (no per-frame sampling).
  */
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import type { HitboxVolume, MoveData } from '../../types/combat';
+import type { HitboxVolume, MoveData, Vec3 } from '../../types/combat';
 import { evaluateRootMotion, type RootMotionSample } from '../feel/rootMotion';
+import { sampleTargetedPath, type TargetedRootMotionSample } from '../../lib/targeting';
 import type { AttachFrameAt } from './collision';
 
 const DEG = Math.PI / 180;
@@ -68,6 +69,90 @@ export function withRootMotion(
     return (frame) => {
       const a = inner(frame);
       return a ? new Matrix4().multiplyMatrices(rm(frame), a) : rm(frame);
+    };
+  };
+}
+
+// ----------------------------------------------------------------------------- Phase 4: targeting
+
+/** Root transform sampler of one move (authored root motion, plus tracking / warp when targeted). */
+export interface RootSampler {
+  /** True when `move.targeting` is applied (a target exists). */
+  targeted: boolean;
+  /** Sample at a (possibly fractional) move frame. */
+  at(frame: number): TargetedRootMotionSample;
+  /** Root matrix at an integer frame (memoised). */
+  matrix(frame: number): Matrix4;
+  /** Per integer frame samples (0..totalFrames-1). */
+  path(): TargetedRootMotionSample[];
+}
+
+/** True when the character root moves / turns for this move (root motion, or targeting with a target). */
+export function hasRootTransform(move: Pick<MoveData, 'rootMotion' | 'targeting'> | null | undefined, target: Vec3 | null | undefined): boolean {
+  return !!move && (hasRootMotion(move) || (!!move.targeting && !!target));
+}
+
+const samplerCache = new WeakMap<MoveData, { key: string; sampler: RootSampler }>();
+
+/**
+ * Cached root sampler of `move`. Without `move.targeting` (or without a target) `at(f)` is exactly
+ * `evaluateRootMotion(move, f)` (pre-v3 path). With targeting the integer frames come from one
+ * `sampleTargetedPath` pass (identical to `evaluateTargetedRootMotion`), fractional frames are
+ * interpolated between the two neighbours (render only; hit tests use integer frames).
+ */
+export function getRootSampler(move: MoveData, target: Vec3 | null | undefined): RootSampler {
+  const targeted = !!move.targeting && !!target;
+  const key = targeted ? `${target![0]},${target![1]},${target![2]}` : '-';
+  const hit = samplerCache.get(move);
+  if (hit && hit.key === key) return hit.sampler;
+  const mats = new Map<number, Matrix4>();
+  let path: TargetedRootMotionSample[] | null = null;
+  const getPath = () => (path ??= sampleTargetedPath(move, targeted ? { position: target! } : null));
+  const last = Math.max(0, Math.round(move.totalFrames) - 1);
+  const sampler: RootSampler = {
+    targeted,
+    at(frame) {
+      if (!targeted) return { ...evaluateRootMotion(move, frame), trackingYawDeg: 0, warpScale: null };
+      const p = getPath();
+      const f = Math.min(last, Math.max(0, Number.isFinite(frame) ? frame : 0));
+      const i = Math.floor(f);
+      const u = f - i;
+      const a = p[i];
+      if (u < 1e-9 || i >= last) return a;
+      const b = p[i + 1];
+      return {
+        offset: [a.offset[0] + (b.offset[0] - a.offset[0]) * u, a.offset[1] + (b.offset[1] - a.offset[1]) * u, a.offset[2] + (b.offset[2] - a.offset[2]) * u],
+        yawDeg: a.yawDeg + (b.yawDeg - a.yawDeg) * u,
+        trackingYawDeg: a.trackingYawDeg + (b.trackingYawDeg - a.trackingYawDeg) * u,
+        warpScale: b.warpScale ?? a.warpScale,
+      };
+    },
+    matrix(frame) {
+      let m = mats.get(frame);
+      if (!m) {
+        m = rootMotionMatrix(targeted ? sampler.at(frame) : evaluateRootMotion(move, frame));
+        mats.set(frame, m);
+      }
+      return m;
+    },
+    path: getPath,
+  };
+  samplerCache.set(move, { key, sampler });
+  return sampler;
+}
+
+/**
+ * Like `withRootMotion`, for a root sampler (targeting): world = root(frame) × attach(frame).
+ * `sampler` null → `attachFrames` unchanged (in-place preview / no root transform).
+ */
+export function withRootSampler(attachFrames: AttachFramesFn | undefined, sampler: RootSampler | null): AttachFramesFn | undefined {
+  if (!sampler) return attachFrames;
+  return (hb) => {
+    const inner = attachFrames?.(hb);
+    if (!inner) return (frame) => sampler.matrix(frame);
+    return (frame) => {
+      const a = inner(frame);
+      return a ? new Matrix4().multiplyMatrices(sampler.matrix(frame), a) : sampler.matrix(frame);
     };
   };
 }

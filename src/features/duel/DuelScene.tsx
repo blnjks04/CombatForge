@@ -3,6 +3,9 @@
  * fight never re-renders React. Fighters reuse the Studio mannequin + pose system:
  * - player: the engine's current MoveData + frame, positioned / rotated by the engine;
  * - enemy: a MoveData synthesised from the running pattern (`buildPatternMove`).
+ * - 1 : N: MAX_DUEL_ENEMIES enemy slots are mounted; slot i follows `state.enemies[i]` and hides when
+ *   the fight has fewer enemies. A cyan ring marks the lock-on target (only with several enemies);
+ *   the camera frames the player + target and pulls back for the group's spread.
  *
  * Camera: `DuelCameraRig` computes a third-person follow camera, then adds `duelCameraOffset`
  * (position + look-at offsets, meters). Phase 3-2 camera shake: write the shake sample into
@@ -12,12 +15,13 @@
 import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Grid } from '@react-three/drei';
-import { AdditiveBlending, Color, DoubleSide, type Group, type Mesh, MeshBasicMaterial, PCFShadowMap, Vector3 } from 'three';
+import { AdditiveBlending, Color, DoubleSide, type Group, type Mesh, MeshBasicMaterial, PCFShadowMap, type PerspectiveCamera, Vector3 } from 'three';
 import type { EnemyTier, WeaponArchetype } from '../../types/combat';
 import { duelCameraOffset } from './duelCamera';
+import { duelCueFx, enemyHitFlash, fxLevel, isHitFlashTarget } from './duelCueFx';
 import { DuelShakeDriver } from './duelFeel';
 import { Mannequin, type MannequinSource } from '../viewport3d/scene/Mannequin';
-import { ARENA_RADIUS, getEnemyAttack, getPlayerMove } from './duelEngine';
+import { ARENA_RADIUS, type DuelEngine, MAX_DUEL_ENEMIES, getEnemyAttack, getPlayerMove, getTargetEnemy } from './duelEngine';
 import { getDuelEngine, getDuelFx, getEnemyPoseSource, useDuelStore } from './duelRuntime';
 import { isInParryWindow } from './patternMath';
 
@@ -47,10 +51,20 @@ function PlayerFighter({ weapon }: { weapon: WeaponLook | null }) {
     const d = getDuelEngine();
     if (!d || !root.current || !tilt.current) return;
     const p = d.state.player;
-    root.current.position.set(p.x, 0, p.z);
+    root.current.position.set(p.x, p.y ?? 0, p.z);
     root.current.rotation.y = p.yaw;
     const a = p.action;
-    tilt.current.rotation.x = a.kind === 'hitstun' ? -0.38 * (1 - a.frame / a.total) : a.kind === 'dead' ? -1.35 : 0;
+    // v3: guard = slight forward crouch, blockstun = pushed back.
+    tilt.current.rotation.x =
+      a.kind === 'hitstun'
+        ? -0.38 * (1 - a.frame / a.total)
+        : a.kind === 'dead'
+          ? -1.35
+          : a.kind === 'guard'
+            ? 0.14
+            : a.kind === 'blockstun'
+              ? -0.18 * (1 - a.frame / Math.max(1, a.total))
+              : 0;
   });
   return (
     <group ref={root}>
@@ -61,7 +75,10 @@ function PlayerFighter({ weapon }: { weapon: WeaponLook | null }) {
   );
 }
 
-function EnemyFighter({ color, tier }: { color: string; tier: EnemyTier }) {
+const SLOTS = Array.from({ length: MAX_DUEL_ENEMIES }, (_, i) => i);
+const enemyAt = (d: DuelEngine | null, i: number) => d?.state.enemies[i] ?? null;
+
+function EnemyFighter({ color, tier, index }: { color: string; tier: EnemyTier; index: number }) {
   const root = useRef<Group>(null);
   const tilt = useRef<Group>(null);
   const weapon = useMemo<WeaponLook>(
@@ -70,13 +87,21 @@ function EnemyFighter({ color, tier }: { color: string; tier: EnemyTier }) {
   );
   const source = useCallback((): MannequinSource => {
     const d = getDuelEngine();
-    return d ? getEnemyPoseSource(d) : { move: null, frame: 0 };
-  }, []);
+    const e = enemyAt(d, index);
+    return d && e ? getEnemyPoseSource(d, e) : { move: null, frame: 0 };
+  }, [index]);
+  // v3 hit_flash cue: also tint the hit enemy's body (the additive shell stays around it)
+  const flash = useCallback(() => {
+    const d = getDuelEngine();
+    return d ? enemyHitFlash(d.state.enemies, index) : null;
+  }, [index]);
   useFrame(() => {
     const d = getDuelEngine();
-    if (!d || !root.current || !tilt.current) return;
-    const e = d.state.enemy;
-    root.current.position.set(e.x, 0, e.z);
+    if (!root.current || !tilt.current) return;
+    const e = enemyAt(d, index);
+    root.current.visible = !!e;
+    if (!e) return;
+    root.current.position.set(e.x, e.y ?? 0, e.z);
     root.current.rotation.y = e.yaw;
     root.current.scale.setScalar(e.scale);
     const ai = e.ai;
@@ -84,12 +109,23 @@ function EnemyFighter({ color, tier }: { color: string; tier: EnemyTier }) {
     if (ai.kind === 'parried') rx = -0.28 * (1 - ai.frame / ai.total);
     else if (ai.kind === 'stagger') rx = -0.32 * Math.abs(Math.sin(ai.frame * 0.22)) * (1 - ai.frame / ai.total) - 0.12;
     else if (ai.kind === 'dead') rx = -1.35;
+    else if (ai.kind === 'reaction') {
+      // v3 authored reactions: flinch / stagger rock back, launch tumbles, knockdown lies then gets up.
+      const stunK = Math.min(1, ai.frame / Math.max(1, ai.stun));
+      if (ai.blocked) rx = 0.12;
+      else if (ai.type === 'flinch') rx = -0.22 * (1 - stunK);
+      else if (ai.type === 'stagger') rx = -0.32 * Math.abs(Math.sin(ai.frame * 0.22)) * (1 - stunK) - 0.12;
+      else if (ai.type === 'launch' || ai.type === 'knockdown') {
+        if (ai.frame <= ai.stun) rx = ai.type === 'launch' ? -0.6 - 0.75 * stunK : -1.35 * Math.min(1, ai.frame / 6);
+        else rx = -1.35 * (1 - Math.min(1, (ai.frame - ai.stun) / Math.max(1, ai.getup)));
+      }
+    }
     tilt.current.rotation.x = rx;
   });
   return (
     <group ref={root}>
       <group ref={tilt}>
-        <Mannequin source={source} weapon={weapon} color={color} visorColor="#ef4444" name="duel-enemy" />
+        <Mannequin source={source} weapon={weapon} color={color} visorColor="#ef4444" name={index === 0 ? 'duel-enemy' : `duel-enemy-${index + 1}`} flash={flash} />
       </group>
     </group>
   );
@@ -102,7 +138,7 @@ const RED = new Color('#ef4444');
 const MAGENTA = new Color('#e879f9');
 const WHITE = new Color('#ffffff');
 
-function TelegraphRing() {
+function TelegraphRing({ index }: { index: number }) {
   const ring = useRef<Mesh>(null);
   const parry = useRef<Mesh>(null);
   const group = useRef<Group>(null);
@@ -117,9 +153,13 @@ function TelegraphRing() {
   useFrame(() => {
     const d = getDuelEngine();
     const g = group.current;
-    if (!d || !g || !ring.current || !parry.current) return;
-    const atk = getEnemyAttack(d);
-    const e = d.state.enemy;
+    if (!g || !ring.current || !parry.current) return;
+    const e = enemyAt(d, index);
+    if (!d || !e) {
+      g.visible = false;
+      return;
+    }
+    const atk = getEnemyAttack(d, e);
     g.position.set(e.x, 0.015, e.z);
     if (!atk || atk.phase === 'windup' || atk.phase === 'tail') {
       g.visible = false;
@@ -159,6 +199,38 @@ function TelegraphRing() {
   );
 }
 
+// ----------------------------------------------------------------------------- 1 : N target marker
+
+const CYAN = '#22d3ee';
+
+/** A cyan ring + chevron under the lock-on target (only when the fight has several enemies). */
+function TargetMarker() {
+  const group = useRef<Group>(null);
+  const mat = useMemo(() => new MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.7, blending: AdditiveBlending, depthWrite: false, toneMapped: false, side: DoubleSide }), []);
+  useEffect(() => () => mat.dispose(), [mat]);
+  useFrame((state) => {
+    const d = getDuelEngine();
+    const g = group.current;
+    if (!g) return;
+    const e = d && d.state.enemies.length > 1 ? getTargetEnemy(d) : null;
+    g.visible = !!e && e.ai.kind !== 'dead';
+    if (!e || !g.visible) return;
+    g.position.set(e.x, 0.02, e.z);
+    g.scale.setScalar(e.scale);
+    mat.opacity = 0.5 + 0.25 * Math.sin(state.clock.elapsedTime * 6);
+  });
+  return (
+    <group ref={group} visible={false} name="duel-target-marker">
+      <mesh rotation={[-Math.PI / 2, 0, 0]} material={mat}>
+        <ringGeometry args={[0.55, 0.64, 40]} />
+      </mesh>
+      <mesh position={[0, 2.35, 0]} rotation={[Math.PI, 0, 0]} material={mat}>
+        <coneGeometry args={[0.09, 0.18, 4]} />
+      </mesh>
+    </group>
+  );
+}
+
 // ----------------------------------------------------------------------------- hit sparks
 
 const FX_SLOTS = 10;
@@ -172,6 +244,8 @@ const FX_COLORS: Record<string, string> = {
   enemy_stagger: '#c084fc',
   ko: '#facc15',
   death: '#ef4444',
+  blocked: '#93c5fd',
+  guard_break: '#f43f5e',
 };
 
 function HitSparks() {
@@ -223,7 +297,36 @@ function HitSparks() {
   );
 }
 
+// ----------------------------------------------------------------------------- v3 victim hit flash
+
+/** hit_flash cue: an additive shell around the victim (cues come from the player's moves); 1 : N = the enemies hit last. */
+function VictimHitFlash({ index }: { index: number }) {
+  const mesh = useRef<Mesh>(null);
+  const mat = useMemo(() => new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, toneMapped: false }), []);
+  useEffect(() => () => mat.dispose(), [mat]);
+  useFrame(() => {
+    const d = getDuelEngine();
+    const m = mesh.current;
+    if (!d || !m) return;
+    const k = fxLevel(duelCueFx.hitFlash);
+    const e = enemyAt(d, index);
+    m.visible = k > 0 && !!e && isHitFlashTarget(d.state.enemies, index);
+    if (!m.visible || !e) return;
+    m.position.set(e.x, (e.y ?? 0) + 0.95 * e.scale, e.z);
+    m.scale.set(0.42 * e.scale, 1.0 * e.scale, 0.42 * e.scale);
+    mat.color.set(duelCueFx.hitFlash.color);
+    mat.opacity = 0.75 * duelCueFx.hitFlash.peak * k;
+  });
+  return (
+    <mesh ref={mesh} material={mat} visible={false} name={index === 0 ? 'duel-hit-flash' : `duel-hit-flash-${index + 1}`}>
+      <sphereGeometry args={[1, 20, 14]} />
+    </mesh>
+  );
+}
+
 // ----------------------------------------------------------------------------- camera
+
+const BASE_FOV = 42;
 
 function DuelCameraRig() {
   const camera = useThree((s) => s.camera);
@@ -231,10 +334,26 @@ function DuelCameraRig() {
   useFrame((_, delta) => {
     const d = getDuelEngine();
     if (!d) return;
-    const { player: p, enemy: e } = d.state;
+    const p = d.state.player;
+    const e = getTargetEnemy(d);
     let dx = e.x - p.x;
     let dz = e.z - p.z;
     const len = Math.hypot(dx, dz);
+    // 1 : N: pull back for the farthest living enemy and aim a little toward the group's centre.
+    let spread = 0;
+    let cx = 0;
+    let cz = 0;
+    let alive = 0;
+    for (const o of d.state.enemies) {
+      if (o.ai.kind === 'dead') continue;
+      spread = Math.max(spread, Math.hypot(o.x - e.x, o.z - e.z));
+      cx += o.x;
+      cz += o.z;
+      alive++;
+    }
+    const groupK = d.state.enemies.length > 1 && alive > 1 ? 0.3 : 0;
+    const fx = groupK ? e.x + (cx / alive - e.x) * groupK : e.x;
+    const fz = groupK ? e.z + (cz / alive - e.z) * groupK : e.z;
     if (len < 1e-4) {
       dx = Math.sin(p.yaw);
       dz = Math.cos(p.yaw);
@@ -243,9 +362,9 @@ function DuelCameraRig() {
       dz /= len;
     }
     // Behind the player, over the right shoulder (character right = (-dz, dx)), looking at the fight.
-    const back = 4.4 + Math.min(2.5, len * 0.35);
-    st.desired.set(p.x - dx * back - dz * 1.5, 2.5 + e.scale * 0.35, p.z - dz * back + dx * 1.5);
-    st.look.set(p.x + (e.x - p.x) * 0.55, 1.0 + (e.scale - 1) * 0.7, p.z + (e.z - p.z) * 0.55);
+    const back = 4.4 + Math.min(2.5, len * 0.35) + Math.min(2.2, spread * 0.45);
+    st.desired.set(p.x - dx * back - dz * 1.5, 2.5 + e.scale * 0.35 + Math.min(1.2, spread * 0.25), p.z - dz * back + dx * 1.5);
+    st.look.set(p.x + (fx - p.x) * 0.55, 1.0 + (e.scale - 1) * 0.7, p.z + (fz - p.z) * 0.55);
     if (!st.init) {
       st.pos.copy(st.desired);
       st.target.copy(st.look);
@@ -257,6 +376,15 @@ function DuelCameraRig() {
     const o = duelCameraOffset;
     camera.position.set(st.pos.x + o.position[0], st.pos.y + o.position[1], st.pos.z + o.position[2]);
     camera.lookAt(st.target.x + o.lookAt[0], st.target.y + o.lookAt[1], st.target.z + o.lookAt[2]);
+    // v3 fov_kick cue (eases back); only touches the projection while a kick is (or was) active.
+    const cam = camera as PerspectiveCamera;
+    if (cam.isPerspectiveCamera) {
+      const fov = BASE_FOV + duelCueFx.fov.peak * fxLevel(duelCueFx.fov);
+      if (Math.abs(cam.fov - fov) > 1e-3) {
+        cam.fov = fov;
+        cam.updateProjectionMatrix();
+      }
+    }
   });
   return null;
 }
@@ -318,9 +446,17 @@ function DuelSceneContent({ weapon, enemyColor, enemyTier }: DuelSceneProps) {
     <>
       <Arena />
       <PlayerFighter weapon={weapon} />
-      <EnemyFighter color={enemyColor} tier={enemyTier} />
-      <TelegraphRing />
+      {SLOTS.map((i) => (
+        <EnemyFighter key={`f${i}`} index={i} color={enemyColor} tier={enemyTier} />
+      ))}
+      {SLOTS.map((i) => (
+        <TelegraphRing key={`t${i}`} index={i} />
+      ))}
+      <TargetMarker />
       <HitSparks />
+      {SLOTS.map((i) => (
+        <VictimHitFlash key={`h${i}`} index={i} />
+      ))}
       {/* Camera shake (duelFeel.ts): updates duelCameraOffset before the follow camera reads it. */}
       <DuelShakeDriver />
       <DuelCameraRig />
@@ -367,7 +503,7 @@ function SceneFallback({ title, detail, onRetry }: { title: string; detail?: str
       <div className="max-w-md rounded-md border border-forge-600 bg-forge-850 p-4 text-center">
         <div className="text-sm font-semibold text-slate-200">{title}</div>
         <p className="mt-1.5 text-xs text-slate-400">The duel still runs: HUD, judgement log and telemetry keep working without the 3D view.</p>
-        {detail && <pre className="mt-2 max-h-24 overflow-auto rounded bg-forge-950 p-2 text-left text-[10px] whitespace-pre-wrap text-red-300">{detail}</pre>}
+        {detail && <pre className="mt-2 max-h-24 overflow-auto rounded bg-forge-950 p-2 text-left text-[11px] whitespace-pre-wrap text-red-300">{detail}</pre>}
         {onRetry && (
           <button type="button" className="btn mt-3" onClick={onRetry}>
             Retry 3D arena
@@ -389,8 +525,15 @@ export function DuelScene(props: DuelSceneProps) {
         key={attempt}
         shadows={{ enabled: true, type: PCFShadowMap }}
         dpr={[1, 2]}
-        camera={{ position: [1.5, 3, -5], fov: 42, near: 0.05, far: 120 }}
+        camera={{ position: [1.5, 3, -5], fov: BASE_FOV, near: 0.05, far: 120 }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
+        onCreated={({ gl }) => {
+          // A picture for assistive tech; the HUD panels / status overlay carry the live state as text.
+          const c = gl.domElement;
+          c.setAttribute('role', 'img');
+          c.setAttribute('aria-label', 'Duel arena: player versus enemy in 3D');
+          c.setAttribute('aria-describedby', 'duel-hud-player duel-hud-enemy duel-status-text');
+        }}
       >
         <DuelSceneContent {...props} />
       </Canvas>
